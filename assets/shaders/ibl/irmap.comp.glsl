@@ -13,8 +13,10 @@ const uint NumSamples = 256 * 1024;
 const float InvNumSamples = 1.0 / float(NumSamples);
 
 #if VULKAN
-layout(set=0, binding=0) uniform samplerCube inputTexture;
-layout(set=0, binding=1, rgba16f) restrict writeonly uniform imageCube outputTexture;
+layout(set=0, binding=0) uniform textureCube inputTextureImage;
+layout(set=0, binding=1) uniform sampler inputSampler;
+#define inputTexture samplerCube(inputTextureImage, inputSampler)
+layout(set=0, binding=2, IMAGE_FORMAT) restrict writeonly uniform imageCube outputTexture;
 #else
 layout(binding=0) uniform samplerCube inputTexture;
 layout(binding=0, rgba16f) restrict writeonly uniform imageCube outputTexture;

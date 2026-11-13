@@ -20,6 +20,11 @@ namespace sf::Renderer::Debug {
 		bool skinnedMeshBoundingSpheres = false;
 	};
 
+	struct LineVertex {
+		glm::vec3 pos;
+		glm::vec3 color;
+	};
+
 	void AddLine(const glm::vec3& a, const glm::vec3& b, const glm::vec3& color);
 
 	void AddSphereCollider(const SphereCollider& sphereCollider, const Transform& transform, const glm::vec3* color = nullptr);
@@ -33,7 +38,10 @@ namespace sf::Renderer::Debug {
 	void AddMeshBoundingSphere(const SphereCollider& sphereCollider);
 	void AddSkinnedMeshBoundingSphere(const SphereCollider& sphereCollider);
 
+	const std::vector<LineVertex>& GetLines();
+#ifdef SF_USE_OPENGL
 	void Draw(uint32_t sharedGpuDataUbo);
+#endif
 	void FrameEnd();
 	void Terminate();
 }

@@ -12,11 +12,13 @@ const float Epsilon = 0.00001;
 const uint NumSamples = 1024;
 const float InvNumSamples = 1.0 / float(NumSamples);
 
-// In Vulkan whole mip tail is bound to the descriptor set and appropriate mip level is selected via a push constant.
+// In Vulkan a single mip level is bound like in OpenGL, the roughness comes from a push constant.
 #if VULKAN
-layout(constant_id=0) const int NumMipLevels = 1;
-layout(set=0, binding=0) uniform samplerCube inputTexture;
-layout(set=0, binding=2, rgba16f) restrict writeonly uniform imageCube outputTexture[NumMipLevels];
+const int NumMipLevels = 1;
+layout(set=0, binding=0) uniform textureCube inputTextureImage;
+layout(set=0, binding=1) uniform sampler inputSampler;
+#define inputTexture samplerCube(inputTextureImage, inputSampler)
+layout(set=0, binding=2, IMAGE_FORMAT) restrict writeonly uniform imageCube outputTexture[NumMipLevels];
 #else
 // In OpenGL only a single mip level is bound.
 const int NumMipLevels = 1;

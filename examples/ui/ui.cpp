@@ -1,3 +1,4 @@
+
 #include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <iostream>
@@ -17,6 +18,9 @@
 
 #include <Components/ScreenCoordinates.h>
 #include <Components/Text.h>
+#include <Components/BitmapImage.h>
+#include <Components/BezierImage.h>
+#include <Importer/SvgImporter.h>
 
 
 namespace sf
@@ -24,13 +28,14 @@ namespace sf
 	namespace Game
 	{
 		Scene scene;
-		Entity textA, textB, textC, spriteTest;
+		Entity textA, textB, textC, bitmapImageTest, bezierImageTest;
 
 		char textStringA[256];
 		char textStringB[256];
 		char textStringC[256];
 
-		Bitmap* testSpriteBitmap;
+		Bitmap testBitmap;
+		BezierList testBezierList;
 
 		void DownloadAssetDependencies(const std::vector<std::string>& urls, const std::string& targetPath)
 		{
@@ -58,7 +63,7 @@ namespace sf
 	{
 		FileUtils::CreateFolder("assets/examples");
 		FileUtils::DownloadFiles({
-			"https://www.wikipedia.org/portal/wikipedia.org/assets/img/Wikipedia-logo-v2.png",
+			"https://raw.githubusercontent.com/memononen/nanosvg/master/example/23.svg",
 			"http://fonts.gstatic.com/s/abeezee/v11/mE5BOuZKGln_Ex0uYKpIaw.ttf",
 			"https://fonts.gstatic.com/s/comicneue/v3/4UaHrEJDsxBrF37olUeDx63j5pN1MwI.ttf",
 			"https://fonts.gstatic.com/s/nunitosans/v15/pe1kMImSLYBIv1o4X1M8cce4OdVisMz5nZRqy6cmmmU3t2FQWEAEOvV9wNvrwlNstMKW3Y6K5WMwXeVy3GboJ0kTHmqP92UnK_c.ttf"
@@ -97,7 +102,7 @@ namespace sf
 		{
 			textC = scene.CreateEntity();
 			ScreenCoordinates& e_sc = textC.AddComponent<ScreenCoordinates>();
-			e_sc.origin = { 0.5f, 0.75f };
+			e_sc.origin = { 0.5f, 0.5f };
 			e_sc.offset = { 0.0f, 0.0f };
 			Text& e_txt = textC.AddComponent<Text>();
 			e_txt.color = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -109,15 +114,28 @@ namespace sf
 		}
 
 		{
-			spriteTest = scene.CreateEntity();
-			ScreenCoordinates& e_sc = spriteTest.AddComponent<ScreenCoordinates>();
-			e_sc.origin = { 0.5f, 0.5f };
-			e_sc.offset = { 0.0f, 0.0f };
-			testSpriteBitmap = new Bitmap();
-			testSpriteBitmap->CreateFromFile("assets/examples/Wikipedia-logo-v2.png");
-			Sprite& e_spt = spriteTest.AddComponent<Sprite>(testSpriteBitmap);
-			e_spt.alignmentH = ALIGNMENT_CENTER;
-			e_spt.alignmentV = ALIGNMENT_CENTER;
+			bezierImageTest = scene.CreateEntity();
+			ScreenCoordinates& e_scbz = bezierImageTest.AddComponent<ScreenCoordinates>();
+			e_scbz.origin = { 0.5f, 0.25f };
+			e_scbz.offset = { 0, 0 };
+			int svgId = SvgImporter::Load("assets/examples/23.svg");
+			if (svgId > -1)
+				SvgImporter::GenerateBezierList(svgId, testBezierList);
+			BezierImage& e_bzi = bezierImageTest.AddComponent<BezierImage>(&testBezierList);
+			e_bzi.scale = 0.5f;
+			e_bzi.alignmentH = ALIGNMENT_CENTER;
+			e_bzi.alignmentV = ALIGNMENT_CENTER;
+
+			bitmapImageTest = scene.CreateEntity();
+			ScreenCoordinates& e_scbm = bitmapImageTest.AddComponent<ScreenCoordinates>();
+			e_scbm.origin = { 0.5f, 0.75f };
+			e_scbm.offset = { 0.0f, 0.0f };
+
+			if (svgId > -1)
+				SvgImporter::RenderToBitmap(svgId, testBitmap, 0.5f);
+			BitmapImage& e_bmi = bitmapImageTest.AddComponent<BitmapImage>(&testBitmap);
+			e_bmi.alignmentH = ALIGNMENT_CENTER;
+			e_bmi.alignmentV = ALIGNMENT_CENTER;
 		}
 	}
 
@@ -126,7 +144,8 @@ namespace sf
 		scene.DestroyEntity(textA);
 		scene.DestroyEntity(textB);
 		scene.DestroyEntity(textC);
-		scene.DestroyEntity(spriteTest);
+		scene.DestroyEntity(bitmapImageTest);
+		scene.DestroyEntity(bezierImageTest);
 	}
 
 	void Game::OnUpdate(float deltaTime, float time)
@@ -176,14 +195,25 @@ namespace sf
 				ImGui::ColorPicker4("Color", &textC.GetComponent<Text>().color.x);
 				ImGui::EndMenu();
 			}
-			if (ImGui::BeginMenu("Sprite"))
+			if (ImGui::BeginMenu("Bitmap image"))
 			{
-				ImGui::DragFloat2("Origin", &spriteTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
-				ImGui::DragInt2("Offset", &spriteTest.GetComponent<ScreenCoordinates>().offset.x);
-				ImGui::DragInt("Horizontal alignment", (int*)&spriteTest.GetComponent<Sprite>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&spriteTest.GetComponent<Sprite>().alignmentV, 0.2f);
-				spriteTest.GetComponent<Sprite>().alignmentH = Math::Mod(spriteTest.GetComponent<Sprite>().alignmentH, 3);
-				spriteTest.GetComponent<Sprite>().alignmentV = Math::Mod(spriteTest.GetComponent<Sprite>().alignmentV, 3);
+				ImGui::DragFloat2("Origin", &bitmapImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
+				ImGui::DragInt2("Offset", &bitmapImageTest.GetComponent<ScreenCoordinates>().offset.x);
+				ImGui::DragInt("Horizontal alignment", (int*)&bitmapImageTest.GetComponent<BitmapImage>().alignmentH, 0.2f);
+				ImGui::DragInt("Vertical alignment", (int*)&bitmapImageTest.GetComponent<BitmapImage>().alignmentV, 0.2f);
+				bitmapImageTest.GetComponent<BitmapImage>().alignmentH = Math::Mod(bitmapImageTest.GetComponent<BitmapImage>().alignmentH, 3);
+				bitmapImageTest.GetComponent<BitmapImage>().alignmentV = Math::Mod(bitmapImageTest.GetComponent<BitmapImage>().alignmentV, 3);
+				ImGui::EndMenu();
+			}
+			if (ImGui::BeginMenu("Bezier image"))
+			{
+				ImGui::DragFloat2("Origin", &bezierImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
+				ImGui::DragInt2("Offset", &bezierImageTest.GetComponent<ScreenCoordinates>().offset.x);
+				ImGui::DragFloat("Scale", &bezierImageTest.GetComponent<BezierImage>().scale, 0.01f, 0.01f, 100.0f);
+				ImGui::DragInt("Horizontal alignment", (int*)&bezierImageTest.GetComponent<BezierImage>().alignmentH, 0.2f);
+				ImGui::DragInt("Vertical alignment", (int*)&bezierImageTest.GetComponent<BezierImage>().alignmentV, 0.2f);
+				bezierImageTest.GetComponent<BezierImage>().alignmentH = Math::Mod(bezierImageTest.GetComponent<BezierImage>().alignmentH, 3);
+				bezierImageTest.GetComponent<BezierImage>().alignmentV = Math::Mod(bezierImageTest.GetComponent<BezierImage>().alignmentV, 3);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMainMenuBar();

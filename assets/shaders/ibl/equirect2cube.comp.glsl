@@ -8,8 +8,10 @@ const float PI = 3.141592;
 const float TwoPI = 2 * PI;
 
 #if VULKAN
-layout(set=0, binding=0) uniform sampler2D inputTexture;
-layout(set=0, binding=1, rgba16f) restrict writeonly uniform imageCube outputTexture;
+layout(set=0, binding=0) uniform texture2D inputTextureImage;
+layout(set=0, binding=1) uniform sampler inputSampler;
+#define inputTexture sampler2D(inputTextureImage, inputSampler)
+layout(set=0, binding=2, IMAGE_FORMAT) restrict writeonly uniform imageCube outputTexture;
 #else
 layout(binding=0) uniform sampler2D inputTexture;
 layout(binding=0, rgba16f) restrict writeonly uniform imageCube outputTexture;

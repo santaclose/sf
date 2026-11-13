@@ -5,14 +5,14 @@
 
 namespace sf {
 
-	struct Sprite
+	struct BitmapImage
 	{
 		const Bitmap* bitmap;
 		int alignmentH = ALIGNMENT_LEFT;
 		int alignmentV = ALIGNMENT_TOP;
 		uint32_t renderTargetId = 0;
 
-		inline Sprite(const Bitmap* bitmap)
+		inline BitmapImage(const Bitmap* bitmap)
 		{
 			this->bitmap = bitmap;
 		}

@@ -1,0 +1,1184 @@
+#include <Renderer/Renderer.h>
+#include <Renderer/FrustumCulling.h>
+
+#include <assert.h>
+#include <algorithm>
+#include <cstring>
+#include <iostream>
+#include <unordered_map>
+#include <unordered_set>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtx/norm.hpp>
+
+#include <Components/Camera.h>
+#include <Components/MeshCollider.h>
+
+#include <Material.h>
+#include <Bitmap.h>
+#include <Defaults.h>
+
+#include <Renderer/Nvrhi/NvrhiContext.h>
+#include <Renderer/Nvrhi/NvrhiShader.h>
+#include <Renderer/Nvrhi/NvrhiMaterial.h>
+#include <Renderer/Nvrhi/NvrhiTexture.h>
+#include <Renderer/Nvrhi/NvrhiIbl.h>
+#include <Renderer/Nvrhi/NvrhiVector.h>
+
+/* Every draw writes SharedGpuData, this bounds the number of draws per frame */
+#define SHARED_BUFFER_MAX_VERSIONS 65536
+
+namespace sf::Renderer
+{
+	Stats stats;
+
+	glm::uvec2 currentViewportSize;
+	std::vector<RenderTarget> renderTargets;
+	uint32_t boundRenderTargetId = 0;
+
+	struct SharedGpuData
+	{
+		glm::mat4 modelMatrix;
+		glm::mat4 cameraMatrix;
+		glm::vec3 cameraPosition;
+		glm::vec2 renderTargetSize;
+	};
+	SharedGpuData sharedGpuData;
+	SharedGpuData uploadedSharedGpuData;
+	uint64_t sharedGpuDataUploadFrameIndex = 0;
+
+	Debug::Config debugConfig;
+
+	/* OpenGL clip space depth goes from -1 to 1, Vulkan from 0 to 1 */
+	const glm::mat4 clipSpaceDepthCorrection = glm::mat4(
+		1.0f, 0.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f, 0.0f,
+		0.0f, 0.0f, 0.5f, 0.0f,
+		0.0f, 0.0f, 0.5f, 1.0f);
+
+	struct MeshGpuData
+	{
+		nvrhi::BufferHandle vertexBuffer;
+		nvrhi::BufferHandle indexBuffer;
+	};
+
+	struct SkeletonGpuData
+	{
+		nvrhi::BufferHandle skinningBuffer;
+		nvrhi::BindingSetHandle rendererBindingSet;
+	};
+
+	struct ParticleSystemData
+	{
+		float emissionTimer = 0.0f;
+		float cycleCurrentTime = 0.0f;
+		uint32_t currentParticle = 0;
+		uint32_t particlesToWaitFor = 0;
+	};
+	std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystemData;
+
+	/* Materials owned by the renderer instead of the game */
+	struct InternalMaterial
+	{
+		Material material;
+		NvrhiMaterial* gpuMaterial = nullptr;
+		bool failed = false;
+	};
+
+	/* The environment cubemap goes after the RendererUniformData entries in GpuState::rendererTextures */
+	constexpr uint32_t SkyboxRendererTexture = 3;
+
+	Bitmap pendingEnvironment;
+	DataType pendingEnvironmentDataType;
+
+	/* Everything holding NVRHI handles lives here so it is released before the device */
+	struct GpuState
+	{
+		nvrhi::BindingLayoutHandle rendererLayout;
+		nvrhi::BufferHandle sharedBuffer;
+		nvrhi::BufferHandle emptySkinningBuffer;
+		nvrhi::BindingSetHandle rendererBindingSet;
+		nvrhi::SamplerHandle sampler;
+		nvrhi::TextureHandle blackTextures[4];
+		std::vector<nvrhi::ITexture*> rendererTextures;
+
+		std::unordered_map<const MeshData*, MeshGpuData> meshes;
+		std::unordered_map<const SkeletonData*, SkeletonGpuData> skeletons;
+		std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>> materials;
+
+		InternalMaterial lineMaterial;
+		nvrhi::BufferHandle lineBuffer;
+
+		Nvrhi::Environment environment;
+		InternalMaterial skyboxMaterial;
+		nvrhi::BufferHandle skyboxVertexBuffer;
+
+		InternalMaterial spriteMaterial;
+		nvrhi::BufferHandle spriteVertexBuffer;
+		nvrhi::BufferHandle spriteIndexBuffer;
+		nvrhi::SamplerHandle clampSampler;
+
+		InternalMaterial clearMaterial;
+		nvrhi::BufferHandle clearVertexBuffer;
+
+		Nvrhi::Surface* surface = nullptr;
+		nvrhi::Viewport viewport;
+		NvrhiStencilMode stencilMode = NvrhiStencilMode::None;
+	};
+	GpuState* gpu = nullptr;
+
+	void UploadSharedGpuData()
+	{
+		if (sharedGpuDataUploadFrameIndex == Nvrhi::GetFrameIndex() && memcmp(&uploadedSharedGpuData, &sharedGpuData, sizeof(SharedGpuData)) == 0)
+			return;
+		Nvrhi::GetCommandList()->writeBuffer(gpu->sharedBuffer, &sharedGpuData, sizeof(SharedGpuData));
+		uploadedSharedGpuData = sharedGpuData;
+		sharedGpuDataUploadFrameIndex = Nvrhi::GetFrameIndex();
+	}
+
+	Buffer::Layout positionColorVertexLayout = Buffer::Layout({
+		Buffer::Component::Position,
+		Buffer::Component::Color
+	});
+	Buffer::Layout positionUvVertexLayout = Buffer::Layout({
+		Buffer::Component::Position,
+		Buffer::Component::UV
+	});
+	Buffer::Layout positionVertexLayout = Buffer::Layout({
+		Buffer::Component::Position
+	});
+
+	std::unordered_set<std::string> reportedUnsupportedFeatures;
+	void ReportUnsupported(const std::string& feature)
+	{
+		if (reportedUnsupportedFeatures.insert(feature).second)
+			std::cout << "[Renderer] " << feature << " not supported by the NVRHI backend yet, skipping" << std::endl;
+	}
+
+	NvrhiMaterialResources GetMaterialResources(nvrhi::ISampler* sampler = nullptr)
+	{
+		NvrhiMaterialResources resources;
+		resources.sampler = sampler != nullptr ? sampler : gpu->sampler.Get();
+		resources.rendererSampler = gpu->clampSampler;
+		for (uint32_t i = 0; i < 4; i++)
+			resources.blackTextures[i] = gpu->blackTextures[i];
+		resources.rendererTextures = &gpu->rendererTextures;
+		return resources;
+	}
+
+	/* Resources that need the command list are created in the first frame */
+	void CreateFrameResources()
+	{
+		if (gpu->blackTextures[0])
+			return;
+		gpu->blackTextures[(uint32_t) Nvrhi::TextureDimension::Texture2D] = Nvrhi::CreateBlackTexture(Nvrhi::TextureDimension::Texture2D);
+		gpu->blackTextures[(uint32_t) Nvrhi::TextureDimension::Texture3D] = Nvrhi::CreateBlackTexture(Nvrhi::TextureDimension::Texture3D);
+		gpu->blackTextures[(uint32_t) Nvrhi::TextureDimension::TextureCube] = Nvrhi::CreateBlackTexture(Nvrhi::TextureDimension::TextureCube);
+		gpu->blackTextures[(uint32_t) Nvrhi::TextureDimension::Texture2DArray] = Nvrhi::CreateBlackTexture(Nvrhi::TextureDimension::Texture2DArray);
+	}
+
+	MeshGpuData& GetOrCreateMeshGpuData(const MeshData* mesh)
+	{
+		std::unordered_map<const MeshData*, MeshGpuData>::iterator it = gpu->meshes.find(mesh);
+		if (it != gpu->meshes.end())
+			return it->second;
+
+		nvrhi::IDevice* device = Nvrhi::GetDevice();
+		nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+		MeshGpuData& meshGpuData = gpu->meshes[mesh];
+		uint32_t vertexBufferSize = mesh->vertexCount * mesh->vertexBufferLayout.GetSize();
+		meshGpuData.vertexBuffer = device->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(vertexBufferSize)
+			.setIsVertexBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::VertexBuffer)
+			.setKeepInitialState(true)
+			.setDebugName("Mesh vertices"));
+		commandList->writeBuffer(meshGpuData.vertexBuffer, mesh->vertexBuffer, vertexBufferSize);
+		meshGpuData.indexBuffer = device->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(mesh->indexCount * sizeof(uint32_t))
+			.setIsIndexBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::IndexBuffer)
+			.setKeepInitialState(true)
+			.setDebugName("Mesh indices"));
+		commandList->writeBuffer(meshGpuData.indexBuffer, mesh->indexBuffer, mesh->indexCount * sizeof(uint32_t));
+		return meshGpuData;
+	}
+
+	NvrhiMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout)
+	{
+		assert(material != nullptr);
+		uint32_t secondKey = vertexBufferLayout.GetBitmask();
+		std::unordered_map<uint32_t, NvrhiMaterial*>& perLayout = gpu->materials[material];
+		std::unordered_map<uint32_t, NvrhiMaterial*>::iterator it = perLayout.find(secondKey);
+		if (it != perLayout.end())
+			return it->second;
+
+		NvrhiMaterial* newMaterial = new NvrhiMaterial();
+		if (!newMaterial->Create(material, vertexBufferLayout))
+		{
+			/* Remember the failure so the shader is not compiled again every frame */
+			delete newMaterial;
+			newMaterial = nullptr;
+		}
+		perLayout[secondKey] = newMaterial;
+		return newMaterial;
+	}
+
+	NvrhiMaterial* GetInternalMaterial(InternalMaterial& internalMaterial, Buffer::Layout vertexBufferLayout)
+	{
+		if (internalMaterial.gpuMaterial != nullptr || internalMaterial.failed)
+			return internalMaterial.gpuMaterial;
+		internalMaterial.gpuMaterial = new NvrhiMaterial();
+		if (!internalMaterial.gpuMaterial->Create(&internalMaterial.material, vertexBufferLayout))
+		{
+			delete internalMaterial.gpuMaterial;
+			internalMaterial.gpuMaterial = nullptr;
+			internalMaterial.failed = true;
+		}
+		return internalMaterial.gpuMaterial;
+	}
+
+	void DeleteInternalMaterial(InternalMaterial& internalMaterial)
+	{
+		if (internalMaterial.gpuMaterial == nullptr)
+			return;
+		internalMaterial.gpuMaterial->Delete();
+		delete internalMaterial.gpuMaterial;
+		internalMaterial.gpuMaterial = nullptr;
+	}
+
+	nvrhi::BufferHandle CreateVertexBuffer(size_t byteSize, const char* debugName)
+	{
+		return Nvrhi::GetDevice()->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(byteSize)
+			.setIsVertexBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::VertexBuffer)
+			.setKeepInitialState(true)
+			.setDebugName(debugName));
+	}
+
+	/* Draws geometry that is not a MeshData, like debug lines, the skybox and sprites,
+	overwriteDepth writes the fragment depth ignoring what is already there */
+	void DrawInternal(NvrhiMaterial* material, nvrhi::IBuffer* vertexBuffer, nvrhi::IBuffer* indexBuffer, uint32_t count,
+		nvrhi::PrimitiveType primitiveType, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr,
+		bool overwriteDepth = false)
+	{
+		nvrhi::GraphicsState state;
+		state.pipeline = material->GetPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout, primitiveType,
+			overwriteDepth, overwriteDepth, nvrhi::ComparisonFunc::Always, gpu->stencilMode);
+		if (state.pipeline == nullptr)
+			return;
+		state.framebuffer = gpu->surface->framebuffer;
+		state.viewport.addViewportAndScissorRect(gpu->viewport);
+		state.bindings.push_back(gpu->rendererBindingSet);
+		material->Bind(state.bindings, resources, uniformOverrides);
+		state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(vertexBuffer).setSlot(0).setOffset(0) };
+		if (indexBuffer != nullptr)
+			state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(indexBuffer).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
+
+		nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+		UploadSharedGpuData();
+		commandList->setGraphicsState(state);
+		if (indexBuffer != nullptr)
+			commandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(count));
+		else
+			commandList->draw(nvrhi::DrawArguments().setVertexCount(count));
+	}
+
+	void DrawSkybox(const glm::mat4& cameraView, const glm::mat4& cameraProjection)
+	{
+		if (!gpu->environment.cubemap || gpu->surface == nullptr)
+			return;
+		if (gpu->skyboxMaterial.material.vertShaderFilePath.empty())
+		{
+			gpu->skyboxMaterial.material.vertShaderFilePath = "assets/shaders/skybox.vert";
+			gpu->skyboxMaterial.material.fragShaderFilePath = "assets/shaders/skyboxHdr.frag";
+			gpu->skyboxMaterial.material.isDoubleSided = true;
+			gpu->skyboxMaterial.material.rendererUniforms["skybox"] = { DataType::cubemap, (RendererUniformData) SkyboxRendererTexture };
+		}
+		NvrhiMaterial* material = GetInternalMaterial(gpu->skyboxMaterial, positionVertexLayout);
+		if (material == nullptr)
+			return;
+
+		if (!gpu->skyboxVertexBuffer)
+		{
+			/* Two triangles per face of a cube from -1 to 1, the winding does not matter since it is double sided */
+			std::vector<glm::vec3> vertices;
+			for (uint32_t axis = 0; axis < 3; axis++)
+			{
+				for (float side : { -1.0f, 1.0f })
+				{
+					glm::vec3 corners[4];
+					for (uint32_t i = 0; i < 4; i++)
+					{
+						corners[i][axis] = side;
+						corners[i][(axis + 1) % 3] = (i & 1) ? 1.0f : -1.0f;
+						corners[i][(axis + 2) % 3] = (i & 2) ? 1.0f : -1.0f;
+					}
+					vertices.insert(vertices.end(), { corners[0], corners[1], corners[3], corners[0], corners[3], corners[2] });
+				}
+			}
+			gpu->skyboxVertexBuffer = CreateVertexBuffer(vertices.size() * sizeof(glm::vec3), "Skybox vertices");
+			Nvrhi::GetCommandList()->writeBuffer(gpu->skyboxVertexBuffer, vertices.data(), vertices.size() * sizeof(glm::vec3));
+		}
+
+		glm::mat4 fixedViewMatrix = glm::mat4(glm::mat3(cameraView));
+		glm::mat4 projectionMatrix = clipSpaceDepthCorrection * cameraProjection;
+		material->SetUniform("view", &fixedViewMatrix[0][0], 16);
+		material->SetUniform("projection", &projectionMatrix[0][0], 16);
+		DrawInternal(material, gpu->skyboxVertexBuffer, nullptr, 36, nvrhi::PrimitiveType::TriangleList, GetMaterialResources());
+	}
+
+	/* Clears only the render target rectangle, NVRHI can only clear whole textures */
+	void DrawClearQuad(const glm::vec4& clearColor, bool clearDepth)
+	{
+		if (gpu->clearMaterial.material.vertShaderFilePath.empty())
+		{
+			gpu->clearMaterial.material.vertShaderFilePath = "assets/shaders/clear.vert";
+			gpu->clearMaterial.material.fragShaderFilePath = "assets/shaders/clear.frag";
+			gpu->clearMaterial.material.isDoubleSided = true;
+			gpu->clearMaterial.material.blendMode = MaterialBlendMode::None;
+		}
+		NvrhiMaterial* material = GetInternalMaterial(gpu->clearMaterial, positionVertexLayout);
+		if (material == nullptr)
+			return;
+
+		if (!gpu->clearVertexBuffer)
+		{
+			/* One triangle covering the whole viewport, the scissor rect cuts it */
+			const glm::vec3 vertices[3] = { { -1.0f, -1.0f, 0.0f }, { 3.0f, -1.0f, 0.0f }, { -1.0f, 3.0f, 0.0f } };
+			gpu->clearVertexBuffer = CreateVertexBuffer(sizeof(vertices), "Clear vertices");
+			Nvrhi::GetCommandList()->writeBuffer(gpu->clearVertexBuffer, vertices, sizeof(vertices));
+		}
+
+		material->SetUniform("clearColor", &clearColor[0], 4);
+		DrawInternal(material, gpu->clearVertexBuffer, nullptr, 3, nvrhi::PrimitiveType::TriangleList, GetMaterialResources(), nullptr, clearDepth);
+	}
+
+	/* In framebuffer pixels with y going up like glViewport */
+	void GetRenderTargetRect(const RenderTarget& renderTarget, glm::uvec2& topLeft, glm::uvec2& bottomRight)
+	{
+		topLeft = glm::uvec2(
+			renderTarget.framebuffer.size->x * renderTarget.topLeftOrigin.x + renderTarget.topLeftOffset.x,
+			renderTarget.framebuffer.size->y * renderTarget.topLeftOrigin.y + renderTarget.topLeftOffset.y);
+		bottomRight = glm::uvec2(
+			renderTarget.framebuffer.size->x * renderTarget.bottomRightOrigin.x + renderTarget.bottomRightOffset.x,
+			renderTarget.framebuffer.size->y * renderTarget.bottomRightOrigin.y + renderTarget.bottomRightOffset.y);
+	}
+
+	uint64_t GetRenderTargetArea(const RenderTarget& renderTarget)
+	{
+		glm::uvec2 topLeft, bottomRight;
+		GetRenderTargetRect(renderTarget, topLeft, bottomRight);
+		return (uint64_t) (bottomRight.x - topLeft.x) * (bottomRight.y - topLeft.y);
+	}
+
+	/* Writes 1 to the stencil where the render targets inside renderTargetId are,
+	so the cameras drawing to renderTargetId leave them untouched */
+	void MaskContainedRenderTargets(uint32_t renderTargetId)
+	{
+		gpu->stencilMode = NvrhiStencilMode::None;
+		if (!gpu->surface->depth)
+			return;
+		const RenderTarget& renderTarget = renderTargets[renderTargetId];
+		glm::uvec2 topLeft, bottomRight;
+		GetRenderTargetRect(renderTarget, topLeft, bottomRight);
+
+		bool anyMasked = false;
+		for (uint32_t i = 0; i < renderTargets.size(); i++)
+		{
+			if (i == renderTargetId || renderTargets[i].framebuffer.id[0] != renderTarget.framebuffer.id[0])
+				continue;
+			glm::uvec2 innerTopLeft, innerBottomRight;
+			GetRenderTargetRect(renderTargets[i], innerTopLeft, innerBottomRight);
+			bool contained = glm::all(glm::greaterThanEqual(innerTopLeft, topLeft)) && glm::all(glm::lessThanEqual(innerBottomRight, bottomRight));
+			bool sameRect = innerTopLeft == topLeft && innerBottomRight == bottomRight;
+			bool empty = glm::any(glm::equal(innerTopLeft, innerBottomRight));
+			if (!contained || sameRect || empty)
+				continue;
+
+			if (!anyMasked)
+				Nvrhi::GetCommandList()->clearDepthStencilTexture(gpu->surface->depth, nvrhi::AllSubresources, false, 1.0f, true, 0);
+			anyMasked = true;
+			/* The clear quad covers the whole render target, WriteMask turns off its color and depth writes */
+			BindRenderTarget(i);
+			gpu->stencilMode = NvrhiStencilMode::WriteMask;
+			DrawClearQuad(glm::vec4(0.0f), false);
+		}
+		if (!anyMasked)
+			return;
+		BindRenderTarget(renderTargetId);
+		gpu->stencilMode = NvrhiStencilMode::SkipMasked;
+	}
+
+	nvrhi::IBindingSet* GetSkeletonBindingSet(const SkeletonData* skeletonData)
+	{
+		uint32_t byteSize = skeletonData->GetBoneCount() * sizeof(glm::mat4);
+		SkeletonGpuData& skeletonGpuData = gpu->skeletons[skeletonData];
+		if (!skeletonGpuData.skinningBuffer || skeletonGpuData.skinningBuffer->getDesc().byteSize != byteSize)
+		{
+			nvrhi::IDevice* device = Nvrhi::GetDevice();
+			skeletonGpuData.skinningBuffer = device->createBuffer(nvrhi::BufferDesc()
+				.setByteSize(byteSize)
+				.setStructStride(sizeof(glm::mat4))
+				.setInitialState(nvrhi::ResourceStates::ShaderResource)
+				.setKeepInitialState(true)
+				.setDebugName("Skinning matrices"));
+			skeletonGpuData.rendererBindingSet = device->createBindingSet(nvrhi::BindingSetDesc()
+				.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, gpu->sharedBuffer))
+				.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(1, skeletonGpuData.skinningBuffer)), gpu->rendererLayout);
+		}
+		Nvrhi::GetCommandList()->writeBuffer(skeletonGpuData.skinningBuffer, skeletonData->GetSkinMatrixBuffer(), byteSize);
+		return skeletonGpuData.rendererBindingSet;
+	}
+
+	void DrawPiece(NvrhiMaterial* material, nvrhi::IBindingSet* rendererBindingSet, const MeshGpuData& meshGpuData,
+		uint32_t drawStart, uint32_t drawEnd, const std::unordered_map<std::string, UniformData>* uniformOverrides,
+		uint32_t instanceCount = 1, bool depthWrite = true)
+	{
+		nvrhi::GraphicsState state;
+		state.pipeline = material->GetPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout,
+			nvrhi::PrimitiveType::TriangleList, true, depthWrite, nvrhi::ComparisonFunc::Less, gpu->stencilMode);
+		if (state.pipeline == nullptr)
+			return;
+		state.framebuffer = gpu->surface->framebuffer;
+		state.viewport.addViewportAndScissorRect(gpu->viewport);
+		state.bindings.push_back(rendererBindingSet);
+		material->Bind(state.bindings, GetMaterialResources(), uniformOverrides);
+		state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(meshGpuData.vertexBuffer).setSlot(0).setOffset(0) };
+		state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(meshGpuData.indexBuffer).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
+
+		nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+		UploadSharedGpuData();
+		commandList->setGraphicsState(state);
+		commandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(drawEnd - drawStart).setStartIndexLocation(drawStart).setInstanceCount(instanceCount));
+	}
+
+	void DrawDebugLines()
+	{
+		const std::vector<Debug::LineVertex>& lines = Debug::GetLines();
+		if (lines.size() == 0)
+			return;
+		if (gpu->lineMaterial.material.vertShaderFilePath.empty())
+		{
+			gpu->lineMaterial.material.vertShaderFilePath = "assets/shaders/drawLines.vert";
+			gpu->lineMaterial.material.fragShaderFilePath = "assets/shaders/drawLines.frag";
+			gpu->lineMaterial.material.isDoubleSided = true;
+		}
+		NvrhiMaterial* material = GetInternalMaterial(gpu->lineMaterial, positionColorVertexLayout);
+		if (material == nullptr)
+			return;
+
+		size_t byteSize = lines.size() * sizeof(Debug::LineVertex);
+		if (!gpu->lineBuffer || gpu->lineBuffer->getDesc().byteSize < byteSize)
+		{
+			size_t capacity = 4096;
+			while (capacity < byteSize)
+				capacity *= 2;
+			gpu->lineBuffer = CreateVertexBuffer(capacity, "Debug lines");
+		}
+		Nvrhi::GetCommandList()->writeBuffer(gpu->lineBuffer, lines.data(), byteSize);
+		DrawInternal(material, gpu->lineBuffer, nullptr, (uint32_t) lines.size(), nvrhi::PrimitiveType::LineList, GetMaterialResources());
+	}
+}
+
+std::vector<sf::Renderer::RenderTarget>& sf::Renderer::GetRenderTargets()
+{
+	return renderTargets;
+}
+
+bool sf::Renderer::Initialize(const Window& window, const Game::InitData& gameInitData)
+{
+	renderTargets.clear();
+	RenderTarget windowRenderTarget;
+	windowRenderTarget.framebuffer = window.GetFramebufferToDraw();
+	windowRenderTarget.topLeftOrigin = glm::vec2(0.0f, 0.0f);
+	windowRenderTarget.topLeftOffset = glm::ivec2(0u, 0u);
+	windowRenderTarget.bottomRightOrigin = glm::vec2(1.0f, 1.0f);
+	windowRenderTarget.bottomRightOffset = glm::ivec2(0u, 0u);
+	windowRenderTarget.clearColor = gameInitData.clearColor;
+	renderTargets.push_back(windowRenderTarget);
+
+	Nvrhi::InitializeShaderCompiler();
+	if (!Nvrhi::Initialize(window, gameInitData.msaaCount))
+	{
+		std::cout << "[Renderer] Failed to initialize NVRHI" << std::endl;
+		return false;
+	}
+
+	gpu = new GpuState();
+	nvrhi::IDevice* device = Nvrhi::GetDevice();
+	gpu->rendererLayout = device->createBindingLayout(nvrhi::BindingLayoutDesc()
+		.setVisibility(nvrhi::ShaderType::All)
+		.setRegisterSpaceAndDescriptorSet(Nvrhi::RendererDescriptorSet)
+		.setBindingOffsets(nvrhi::VulkanBindingOffsets().setShaderResourceOffset(0).setSamplerOffset(0).setConstantBufferOffset(0).setUnorderedAccessViewOffset(0))
+		.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0))
+		.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(1)));
+	gpu->sharedBuffer = device->createBuffer(nvrhi::BufferDesc()
+		.setByteSize((sizeof(SharedGpuData) + 15) & ~15)
+		.setIsConstantBuffer(true)
+		.setIsVolatile(true)
+		.setMaxVersions(SHARED_BUFFER_MAX_VERSIONS)
+		.setDebugName("SharedGpuData"));
+	gpu->emptySkinningBuffer = device->createBuffer(nvrhi::BufferDesc()
+		.setByteSize(sizeof(glm::mat4))
+		.setStructStride(sizeof(glm::mat4))
+		.setInitialState(nvrhi::ResourceStates::ShaderResource)
+		.setKeepInitialState(true)
+		.setDebugName("Empty skinning matrices"));
+	gpu->rendererBindingSet = device->createBindingSet(nvrhi::BindingSetDesc()
+		.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, gpu->sharedBuffer))
+		.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(1, gpu->emptySkinningBuffer)), gpu->rendererLayout);
+	gpu->sampler = device->createSampler(nvrhi::SamplerDesc()
+		.setAllFilters(true)
+		.setAllAddressModes(nvrhi::SamplerAddressMode::Wrap));
+	gpu->clampSampler = device->createSampler(nvrhi::SamplerDesc()
+		.setAllFilters(true)
+		.setAllAddressModes(nvrhi::SamplerAddressMode::ClampToEdge));
+	/* Until SetEnvironment, materials sample black like an unbound texture in OpenGL */
+	gpu->rendererTextures.assign(SkyboxRendererTexture + 1, nullptr);
+	return true;
+}
+
+void sf::Renderer::BindRenderTarget(uint32_t renderTargetId)
+{
+	assert(renderTargetId < renderTargets.size());
+	RenderTarget& renderTarget = renderTargets[renderTargetId];
+	glm::uvec2 viewportTopLeft, viewportBottomRight;
+	GetRenderTargetRect(renderTarget, viewportTopLeft, viewportBottomRight);
+	currentViewportSize = glm::uvec2(viewportBottomRight.x - viewportTopLeft.x, viewportBottomRight.y - viewportTopLeft.y);
+	sharedGpuData.renderTargetSize = glm::vec2((float) currentViewportSize.x, (float) currentViewportSize.y);
+	/* glViewport measures y from the bottom, NVRHI from the top */
+	float framebufferHeight = (float) renderTarget.framebuffer.size->y;
+	gpu->viewport = nvrhi::Viewport(
+		(float) viewportTopLeft.x, (float) viewportBottomRight.x,
+		framebufferHeight - (float) viewportBottomRight.y, framebufferHeight - (float) viewportTopLeft.y,
+		0.0f, 1.0f);
+	boundRenderTargetId = renderTargetId;
+}
+
+void sf::Renderer::Clear(bool clearDepth)
+{
+	if (gpu->surface == nullptr)
+		return;
+	RenderTarget& renderTarget = renderTargets[boundRenderTargetId];
+	const glm::uvec2& framebufferSize = *renderTarget.framebuffer.size;
+	if (gpu->viewport.minX > 0.0f || gpu->viewport.minY > 0.0f ||
+		gpu->viewport.maxX < (float) framebufferSize.x || gpu->viewport.maxY < (float) framebufferSize.y)
+	{
+		/* Like glClear with the scissor test, only the render target rectangle */
+		DrawClearQuad(glm::vec4(renderTarget.clearColor, 1.0f), clearDepth && gpu->surface->depth);
+		return;
+	}
+	nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+	commandList->clearTextureFloat(gpu->surface->color, nvrhi::AllSubresources,
+		nvrhi::Color(renderTarget.clearColor.r, renderTarget.clearColor.g, renderTarget.clearColor.b, 1.0f));
+	if (clearDepth && gpu->surface->depth)
+		commandList->clearDepthStencilTexture(gpu->surface->depth, nvrhi::AllSubresources, true, 1.0f, false, 0);
+}
+
+void sf::Renderer::BindCamera(const Camera& camera, const Transform& cameraTransform)
+{
+	float aspectRatio = (float) currentViewportSize.x / (float) currentViewportSize.y;
+
+	FrustumCulling::ComputePlaneNormals(aspectRatio, camera, cameraTransform);
+
+	glm::mat4 cameraProjection, cameraView;
+	if (camera.perspective)
+	{
+		if (aspectRatio == aspectRatio) // only if aspectRatio is not nan, it is nan when fullscreen and not visible
+			cameraProjection = glm::perspective(
+				camera.fieldOfView,
+				aspectRatio,
+				camera.nearClippingPlane,
+				camera.farClippingPlane);
+	}
+	else
+	{
+		if (aspectRatio >= 1.0)
+			cameraProjection = glm::ortho(
+				-aspectRatio / 2.0f * camera.orthographicScale,
+				aspectRatio / 2.0f * camera.orthographicScale,
+				-0.5f * camera.orthographicScale,
+				0.5f * camera.orthographicScale,
+				camera.nearClippingPlane,
+				camera.farClippingPlane);
+		else
+			cameraProjection = glm::ortho(
+				-0.5f * camera.orthographicScale,
+				0.5f * camera.orthographicScale,
+				-1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+				1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+				camera.nearClippingPlane,
+				camera.farClippingPlane);
+	}
+
+	cameraView = (glm::mat4)glm::conjugate(cameraTransform.rotation);
+	cameraView = glm::translate(cameraView, -cameraTransform.position);
+
+	sharedGpuData.cameraMatrix = clipSpaceDepthCorrection * cameraProjection * cameraView;
+	sharedGpuData.cameraPosition = cameraTransform.position;
+
+	DrawSkybox(cameraView, cameraProjection);
+}
+
+sf::Renderer::Stats sf::Renderer::FrameEnd()
+{
+	Debug::FrameEnd();
+	Stats toReturn = stats;
+	stats = Stats();
+	return toReturn;
+}
+
+void sf::Renderer::SetEnvironment(const std::string& hdrFilePath, DataType hdrDataType)
+{
+	std::cout << "[Renderer] Loading environment: " << hdrFilePath << std::endl;
+	assert(hdrDataType == DataType::f16 || hdrDataType == DataType::f32);
+	/*
+	 * The file is loaded now like in the OpenGL backend, this also sets stb_image's global vertical flip
+	 * which later image loads depend on. The GPU work waits for a frame's command list.
+	 */
+	pendingEnvironment.Destroy();
+	pendingEnvironment.CreateFromFile(hdrFilePath, true, hdrDataType == DataType::f16);
+	pendingEnvironmentDataType = hdrDataType;
+}
+
+void sf::Renderer::DrawMeshShading(const Mesh& mesh, const Transform& transform)
+{
+	assert(mesh.materials.size() == 1);
+	assert(mesh.materials[0]->UsesMeshShader());
+	if (!Nvrhi::GetDevice()->queryFeatureSupport(nvrhi::Feature::Meshlets))
+	{
+		ReportUnsupported("Mesh shading without VK_EXT_mesh_shader");
+		return;
+	}
+	NvrhiMaterial* materialToUse = GetOrCreateMaterial(mesh.materials[0], 0u);
+	if (materialToUse == nullptr)
+		return;
+	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+
+	nvrhi::MeshletState state;
+	state.pipeline = materialToUse->GetMeshletPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout, gpu->stencilMode);
+	if (state.pipeline == nullptr)
+		return;
+	state.framebuffer = gpu->surface->framebuffer;
+	state.viewport.addViewportAndScissorRect(gpu->viewport);
+	state.bindings.push_back(gpu->rendererBindingSet);
+	materialToUse->Bind(state.bindings, GetMaterialResources());
+
+	nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+	UploadSharedGpuData();
+	commandList->setMeshletState(state);
+	commandList->dispatchMesh(mesh.materials[0]->meshWorkGroupCount);
+}
+
+void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
+{
+	const MeshData* sourceMeshData = mesh.GetSourceMeshData();
+	if (sourceMeshData == nullptr)
+	{
+		DrawMeshShading(mesh, transform);
+		return;
+	}
+
+	const SphereCollider boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
+	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
+		return;
+	if (debugConfig.meshBoundingSpheres)
+		Debug::AddMeshBoundingSphere(boundingSphere);
+	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
+	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
+	assert(meshData != nullptr);
+	if (meshData->vertexCount == 0)
+		return;
+	if (meshData->vertexCountPerPrimitive == 3)
+		stats.meshTriangles += meshData->indexCount / 3;
+	else
+	{
+		assert(meshData->vertexCountPerPrimitive == 4);
+		stats.meshQuads += meshData->indexCount / 4;
+	}
+	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneIndices) == nullptr);
+	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) == nullptr);
+
+	MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(meshData);
+	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+
+	for (uint32_t i = 0; i < meshData->pieceCount; i++)
+	{
+		NvrhiMaterial* materialToUse = GetOrCreateMaterial(mesh.materials[i], meshData->vertexBufferLayout);
+		if (materialToUse == nullptr)
+			continue;
+		if (mesh.materials[i]->UsesTessellation())
+			assert(meshData->vertexCountPerPrimitive == mesh.materials[i]->tessPatchVertexCount);
+		else
+			assert(meshData->vertexCountPerPrimitive == 3);
+
+		uint32_t drawStart, drawEnd;
+		meshData->GetPieceLimits(i, drawStart, drawEnd);
+		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, drawStart, drawEnd, &mesh.uniformOverrides[i]);
+	}
+}
+
+void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& transform)
+{
+	const MeshData* sourceMeshData = mesh.GetSourceMeshData();
+	assert(sourceMeshData != nullptr && mesh.skeletonData != nullptr);
+
+	const SphereCollider boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
+	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
+		return;
+	if (debugConfig.skinnedMeshBoundingSpheres)
+		Debug::AddSkinnedMeshBoundingSphere(boundingSphere);
+	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
+	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
+	assert(meshData != nullptr);
+	if (meshData->vertexCount == 0)
+		return;
+	assert(meshData->vertexCountPerPrimitive == 3);
+	stats.skinnedMeshTriangles += meshData->indexCount / 3;
+	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneIndices) != nullptr);
+	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) != nullptr);
+
+	MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(meshData);
+	nvrhi::IBindingSet* rendererBindingSet = GetSkeletonBindingSet(mesh.skeletonData);
+	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+
+	int32_t animate = mesh.skeletonData->m_animate ? 1 : 0;
+	for (uint32_t i = 0; i < meshData->pieceCount; i++)
+	{
+		NvrhiMaterial* materialToUse = GetOrCreateMaterial(mesh.materials[i], meshData->vertexBufferLayout);
+		if (materialToUse == nullptr)
+			continue;
+		materialToUse->SetUniform("animate", &animate);
+
+		uint32_t drawStart, drawEnd;
+		meshData->GetPieceLimits(i, drawStart, drawEnd);
+		DrawPiece(materialToUse, rendererBindingSet, meshGpuData, drawStart, drawEnd, &mesh.uniformOverrides[i]);
+	}
+
+	if (debugConfig.skeletons)
+		Debug::AddSkeleton(mesh, transform);
+	if (debugConfig.skeletonsModelSpace)
+		Debug::AddSkeletonModelSpace(mesh, transform);
+}
+
+void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, const Transform& transform, float deltaTime)
+{
+	NvrhiMaterial* materialToUse = GetOrCreateMaterial(particleSystem.material, particleSystem.meshData->vertexBufferLayout);
+	if (materialToUse == nullptr)
+		return;
+	assert(!particleSystem.dynamic || particleSystem.material->buffers.size() == 1);
+	MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(particleSystem.meshData);
+
+	if (!particleSystem.dynamic)
+	{
+		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, 0, particleSystem.meshData->indexCount, nullptr, particleSystem.particleCount);
+		return;
+	}
+
+	Buffer::Layout particleBufferLayout = particleSystem.material->buffers[0].layout;
+	uint8_t* perParticleBuffer = particleSystem.material->buffers[0].pointer;
+	uint32_t particleBufferSize = particleSystem.material->buffers[0].size;
+
+	float cycleTotalTime = particleSystem.timeBetweenEmissions * (particleSystem.particleCount / particleSystem.particlesPerEmission);
+	if (particleSystemData.find(&particleSystem) == particleSystemData.end())
+	{
+		assert((particleSystem.particleCount % particleSystem.particlesPerEmission) == 0);
+		memset(perParticleBuffer, 0, particleBufferSize);
+		materialToUse->UpdateBufferData(0);
+		particleSystemData[&particleSystem] = ParticleSystemData();
+	}
+	ParticleSystemData& data = particleSystemData[&particleSystem];
+
+	if (data.emissionTimer < 0.0f)
+	{
+		if (particleSystem.emit)
+		{
+			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
+			{
+				uint32_t emittingParticle = (data.currentParticle + i) % particleSystem.particleCount;
+				glm::vec3* emittingParticlePosition = particleBufferLayout.Access<glm::vec3>(perParticleBuffer, Buffer::Component::Position, emittingParticle);
+				glm::quat* emittingParticleRotation = particleBufferLayout.Access<glm::quat>(perParticleBuffer, Buffer::Component::Rotation, emittingParticle);
+				float* emittingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, emittingParticle);
+				float* emittingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, emittingParticle);
+
+				*emittingParticlePosition = transform.position;
+				*emittingParticleRotation = transform.rotation;
+				*emittingParticleScale = transform.scale;
+				*emittingParticleSpawnTime = data.cycleCurrentTime;
+
+				if (particleSystem.initialTransform != nullptr)
+				{
+					Transform initial = particleSystem.initialTransform();
+					*emittingParticlePosition += transform.rotation * initial.position;
+					*emittingParticleRotation *= initial.rotation;
+					*emittingParticleScale *= initial.scale;
+				}
+			}
+		}
+		else
+		{
+			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
+			{
+				uint32_t disablingParticle = (data.currentParticle + i) % particleSystem.particleCount;
+				float* disablingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, disablingParticle);
+				float* disablingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, disablingParticle);
+
+				*disablingParticleScale = 0.0f;
+				*disablingParticleSpawnTime = -1.0f;
+			}
+		}
+
+		materialToUse->UpdateBufferData(0,
+			particleBufferLayout.GetSize() * data.currentParticle,
+			particleBufferLayout.GetSize() * particleSystem.particlesPerEmission);
+
+		data.emissionTimer += particleSystem.timeBetweenEmissions;
+		if (particleSystem.emit)
+			data.particlesToWaitFor = particleSystem.particleCount;
+		else if (data.particlesToWaitFor > 0u)
+			data.particlesToWaitFor -= particleSystem.particlesPerEmission;
+		data.currentParticle = (data.currentParticle + particleSystem.particlesPerEmission) % particleSystem.particleCount;
+	}
+
+	if (data.particlesToWaitFor != 0)
+	{
+		materialToUse->SetUniform("PARTICLE_CYCLE_TIME", &data.cycleCurrentTime);
+		materialToUse->SetUniform("PARTICLE_LIFETIME", &cycleTotalTime);
+		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		/* Particles are depth tested but do not write depth */
+		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, 0, particleSystem.meshData->indexCount, nullptr, particleSystem.particleCount, false);
+	}
+
+	data.emissionTimer -= deltaTime;
+	data.cycleCurrentTime = glm::mod(data.cycleCurrentTime + deltaTime, cycleTotalTime);
+}
+
+void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenCoordinates& screenCoordinates)
+{
+	if (gpu->spriteMaterial.material.vertShaderFilePath.empty())
+	{
+		gpu->spriteMaterial.material.vertShaderFilePath = "assets/shaders/sprite.vert";
+		gpu->spriteMaterial.material.fragShaderFilePath = "assets/shaders/sprite.frag";
+		gpu->spriteMaterial.material.isDoubleSided = true;
+		gpu->spriteMaterial.material.uniforms["bitmap"].dataType = DataType::bitmap;
+		gpu->spriteMaterial.material.uniforms["bitmap"].data.p = nullptr;
+	}
+	NvrhiMaterial* material = GetInternalMaterial(gpu->spriteMaterial, positionUvVertexLayout);
+	if (material == nullptr)
+		return;
+
+	uint32_t vertexSize = positionUvVertexLayout.GetSize();
+	if (!gpu->spriteVertexBuffer)
+	{
+		gpu->spriteVertexBuffer = CreateVertexBuffer(4 * vertexSize, "Sprite vertices");
+		const uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
+		gpu->spriteIndexBuffer = Nvrhi::GetDevice()->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(sizeof(indices))
+			.setIsIndexBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::IndexBuffer)
+			.setKeepInitialState(true)
+			.setDebugName("Sprite indices"));
+		Nvrhi::GetCommandList()->writeBuffer(gpu->spriteIndexBuffer, indices, sizeof(indices));
+	}
+
+	glm::vec2 spriteTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
+	if (bitmapImage.alignmentH != ALIGNMENT_LEFT) spriteTopLeft.x -= ((float)bitmapImage.bitmap->width) * (bitmapImage.alignmentH * 0.5f);
+	if (bitmapImage.alignmentV != ALIGNMENT_LEFT) spriteTopLeft.y -= ((float)bitmapImage.bitmap->height) * (bitmapImage.alignmentV * 0.5f);
+	spriteTopLeft = glm::vec2(glm::round(spriteTopLeft.x), glm::round(spriteTopLeft.y));
+	glm::vec2 spriteSize = glm::vec2((float) bitmapImage.bitmap->width, (float) bitmapImage.bitmap->height);
+
+	/* Same quad as the OpenGL backend, bitmaps are stored bottom row first */
+	const glm::vec2 corners[4] = { { 0.0f, 1.0f }, { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 1.0f, 1.0f } };
+	const glm::vec2 uvs[4] = { { 0.0f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f }, { 1.0f, 0.0f } };
+	std::vector<uint8_t> vertices(4 * vertexSize);
+	for (uint32_t i = 0; i < 4; i++)
+	{
+		*positionUvVertexLayout.Access<glm::vec3>(vertices.data(), Buffer::Component::Position, i) = glm::vec3(spriteTopLeft + corners[i] * spriteSize, 0.0f);
+		*positionUvVertexLayout.Access<glm::vec2>(vertices.data(), Buffer::Component::UV, i) = uvs[i];
+	}
+	Nvrhi::GetCommandList()->writeBuffer(gpu->spriteVertexBuffer, vertices.data(), vertices.size());
+
+	std::unordered_map<std::string, UniformData> uniformOverrides;
+	uniformOverrides["bitmap"].p = bitmapImage.bitmap;
+	DrawInternal(material, gpu->spriteVertexBuffer, gpu->spriteIndexBuffer, 6, nvrhi::PrimitiveType::TriangleList,
+		GetMaterialResources(gpu->clampSampler), &uniformOverrides);
+}
+
+void sf::Renderer::DrawBezierImage(const BezierImage& bezierImage, const ScreenCoordinates& screenCoordinates)
+{
+	if (bezierImage.bezierList == nullptr)
+		return;
+	glm::vec2 imageSize = bezierImage.bezierList->size * bezierImage.scale;
+	glm::vec2 imageTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
+	if (bezierImage.alignmentH != ALIGNMENT_LEFT) imageTopLeft.x -= imageSize.x * (bezierImage.alignmentH * 0.5f);
+	if (bezierImage.alignmentV != ALIGNMENT_LEFT) imageTopLeft.y -= imageSize.y * (bezierImage.alignmentV * 0.5f);
+	imageTopLeft = glm::vec2(glm::round(imageTopLeft.x), glm::round(imageTopLeft.y));
+	Nvrhi::DrawBezierList(*bezierImage.bezierList, imageTopLeft, bezierImage.scale,
+		{ gpu->surface->framebuffer, gpu->viewport, glm::vec2(currentViewportSize.x, currentViewportSize.y) });
+}
+
+void sf::Renderer::DrawText(const Text& text, const ScreenCoordinates& screenCoordinates)
+{
+	glm::vec2 anchor = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
+	Nvrhi::DrawVectorText(text, anchor, { gpu->surface->framebuffer, gpu->viewport, glm::vec2(currentViewportSize.x, currentViewportSize.y) });
+}
+
+sf::Renderer::Debug::Config& sf::Renderer::AccessDebugConfig()
+{
+	return debugConfig;
+}
+
+void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTime)
+{
+	if (!Nvrhi::IsFrameActive())
+		return;
+	CreateFrameResources();
+	if (pendingEnvironment.buffer != nullptr)
+	{
+		if (Nvrhi::GenerateEnvironment(pendingEnvironment, pendingEnvironmentDataType, gpu->environment))
+		{
+			gpu->rendererTextures[(uint32_t) RendererUniformData::IrradianceMap] = gpu->environment.irradiance;
+			gpu->rendererTextures[(uint32_t) RendererUniformData::PrefilterMap] = gpu->environment.prefilter;
+			gpu->rendererTextures[(uint32_t) RendererUniformData::BrdfLUT] = gpu->environment.brdfLut;
+			gpu->rendererTextures[SkyboxRendererTexture] = gpu->environment.cubemap;
+			/* Releases the previous environment */
+			for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
+				for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+					if (p.second != nullptr)
+						p.second->ClearBindingSets();
+			if (gpu->skyboxMaterial.gpuMaterial != nullptr)
+				gpu->skyboxMaterial.gpuMaterial->ClearBindingSets();
+		}
+		pendingEnvironment.Destroy();
+	}
+	gpu->surface = Nvrhi::GetSurface(*framebuffer.id, *framebuffer.size);
+	if (gpu->surface == nullptr)
+		return;
+
+	/* Clear every render target using this framebuffer, bigger ones first so they do not clear the ones inside them */
+	std::vector<uint32_t> clearOrder;
+	for (uint32_t i = 0; i < renderTargets.size(); i++)
+		if (renderTargets[i].framebuffer.id[0] == framebuffer.id[0])
+			clearOrder.push_back(i);
+	std::stable_sort(clearOrder.begin(), clearOrder.end(), [](uint32_t a, uint32_t b) {
+		return GetRenderTargetArea(renderTargets[a]) > GetRenderTargetArea(renderTargets[b]); });
+	for (uint32_t i : clearOrder)
+	{
+		BindRenderTarget(i);
+		Clear(framebuffer.hasDepth);
+	}
+
+	/* For every scene, find the cameras and ui that render to targets using this framebuffer */
+	for (sf::Scene* scene : sf::Scene::GetScenes())
+	{
+		entt::view<entt::get_t<Base, Camera, Transform>> cameraView = scene->GetRegistry().view<Base, Camera, Transform>();
+		for (entt::entity entity : cameraView)
+		{
+			Base& base_ = cameraView.get<Base>(entity);
+			Camera& camera_ = cameraView.get<Camera>(entity);
+			Transform& transform_ = cameraView.get<Transform>(entity);
+			if (camera_.renderTargetId == ~0)
+				continue;
+			if (renderTargets[camera_.renderTargetId].framebuffer.id[0] != framebuffer.id[0])
+				continue;
+
+			BindRenderTarget(camera_.renderTargetId);
+			MaskContainedRenderTargets(camera_.renderTargetId);
+			BindCamera(camera_, transform_);
+
+			entt::view<entt::get_t<Base, Mesh, Transform>> meshRenderView = scene->GetRegistry().view<Base, Mesh, Transform>();
+			for (entt::entity entity : meshRenderView)
+			{
+				Base& base = meshRenderView.get<Base>(entity);
+				Mesh& mesh = meshRenderView.get<Mesh>(entity);
+				Transform& transform = meshRenderView.get<Transform>(entity);
+				if (base.isEntityEnabled)
+					DrawMesh(mesh, transform);
+			}
+			entt::view<entt::get_t<Base, SkinnedMesh, Transform>> skinnedMeshRenderView = scene->GetRegistry().view<Base, SkinnedMesh, Transform>();
+			for (entt::entity entity : skinnedMeshRenderView)
+			{
+				Base& base = skinnedMeshRenderView.get<Base>(entity);
+				SkinnedMesh& mesh = skinnedMeshRenderView.get<SkinnedMesh>(entity);
+				Transform& transform = skinnedMeshRenderView.get<Transform>(entity);
+				if (base.isEntityEnabled)
+					DrawSkinnedMesh(mesh, transform);
+			}
+			entt::view<entt::get_t<Base, ParticleSystem, Transform>> particlesRenderView = scene->GetRegistry().view<Base, ParticleSystem, Transform>();
+			for (entt::entity entity : particlesRenderView)
+			{
+				Base& base = particlesRenderView.get<Base>(entity);
+				ParticleSystem& particleSystem = particlesRenderView.get<ParticleSystem>(entity);
+				Transform& transform = particlesRenderView.get<Transform>(entity);
+				if (base.isEntityEnabled)
+					DrawParticleSystem(particleSystem, transform, deltaTime);
+			}
+			if (debugConfig.colliders)
+			{
+				entt::view<entt::get_t<Base, SphereCollider, Transform>> sphereColliderRenderView = scene->GetRegistry().view<Base, SphereCollider, Transform>();
+				for (entt::entity entity : sphereColliderRenderView)
+				{
+					Base& base = sphereColliderRenderView.get<Base>(entity);
+					SphereCollider& sc = sphereColliderRenderView.get<SphereCollider>(entity);
+					Transform& transform = sphereColliderRenderView.get<Transform>(entity);
+					if (base.isEntityEnabled)
+						Debug::AddSphereCollider(sc, transform);
+				}
+				entt::view<entt::get_t<Base, CapsuleCollider, Transform>> capsuleColliderRenderView = scene->GetRegistry().view<Base, CapsuleCollider, Transform>();
+				for (entt::entity entity : capsuleColliderRenderView)
+				{
+					Base& base = capsuleColliderRenderView.get<Base>(entity);
+					CapsuleCollider& cc = capsuleColliderRenderView.get<CapsuleCollider>(entity);
+					Transform& transform = capsuleColliderRenderView.get<Transform>(entity);
+					if (base.isEntityEnabled)
+						Debug::AddCapsuleCollider(cc, transform);
+				}
+				entt::view<entt::get_t<Base, BoxCollider, Transform>> boxColliderRenderView = scene->GetRegistry().view<Base, BoxCollider, Transform>();
+				for (entt::entity entity : boxColliderRenderView)
+				{
+					Base& base = boxColliderRenderView.get<Base>(entity);
+					BoxCollider& bc = boxColliderRenderView.get<BoxCollider>(entity);
+					Transform& transform = boxColliderRenderView.get<Transform>(entity);
+					if (base.isEntityEnabled)
+						Debug::AddBoxCollider(bc, transform);
+				}
+				entt::view<entt::get_t<Base, MeshCollider, Transform>> meshColliderRenderView = scene->GetRegistry().view<Base, MeshCollider, Transform>();
+				for (entt::entity entity : meshColliderRenderView)
+				{
+					Base& base = meshColliderRenderView.get<Base>(entity);
+					MeshCollider& mc = meshColliderRenderView.get<MeshCollider>(entity);
+					Transform& transform = meshColliderRenderView.get<Transform>(entity);
+					if (base.isEntityEnabled)
+						Debug::AddMeshCollider(mc, transform);
+				}
+			}
+
+			DrawDebugLines();
+		}
+		gpu->stencilMode = NvrhiStencilMode::None;
+
+		for (uint32_t i = 0; i < renderTargets.size(); i++) // a bit brute force
+		{
+			if (renderTargets[i].framebuffer.id[0] != framebuffer.id[0])
+				continue;
+
+			BindRenderTarget(i);
+
+			entt::view<entt::get_t<Base, BitmapImage, ScreenCoordinates>> bitmapImageRenderView = scene->GetRegistry().view<Base, BitmapImage, ScreenCoordinates>();
+			for (entt::entity entity : bitmapImageRenderView)
+			{
+				Base& base = bitmapImageRenderView.get<Base>(entity);
+				BitmapImage& bitmapImage = bitmapImageRenderView.get<BitmapImage>(entity);
+				ScreenCoordinates& screenCooordinates = bitmapImageRenderView.get<ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && bitmapImage.renderTargetId == i)
+					DrawBitmapImage(bitmapImage, screenCooordinates);
+			}
+			entt::view<entt::get_t<Base, BezierImage, ScreenCoordinates>> bezierImageRenderView = scene->GetRegistry().view<Base, BezierImage, ScreenCoordinates>();
+			for (entt::entity entity : bezierImageRenderView)
+			{
+				Base& base = bezierImageRenderView.get<Base>(entity);
+				BezierImage& bezierImage = bezierImageRenderView.get<BezierImage>(entity);
+				ScreenCoordinates& screenCooordinates = bezierImageRenderView.get<ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && bezierImage.renderTargetId == i)
+					DrawBezierImage(bezierImage, screenCooordinates);
+			}
+			entt::view<entt::get_t<Base, Text, ScreenCoordinates>> textRenderView = scene->GetRegistry().view<Base, Text, ScreenCoordinates>();
+			for (entt::entity entity : textRenderView)
+			{
+				Base& base = textRenderView.get<Base>(entity);
+				Text& text = textRenderView.get<Text>(entity);
+				ScreenCoordinates& screenCooordinates = textRenderView.get<ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && text.renderTargetId == i)
+					DrawText(text, screenCooordinates);
+			}
+		}
+	}
+
+	Nvrhi::ResolveSurface(*framebuffer.id);
+	gpu->surface = nullptr;
+}
+
+void sf::Renderer::InvalidateMeshData(const MeshData& meshData)
+{
+	if (gpu->meshes.erase(&meshData) > 0)
+		printf("[Renderer] Invalidated GPU mesh for %p\n", &meshData);
+}
+
+void sf::Renderer::InvalidateSkeletonData(const SkeletonData& skeletonData)
+{
+	if (gpu->skeletons.erase(&skeletonData) > 0)
+		printf("[Renderer] Invalidated GPU skeleton for %p\n", &skeletonData);
+}
+
+void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
+{
+	uint32_t count = 0;
+	for (const LOD& lod : lodGroup.lods)
+	{
+		if (gpu->meshes.erase(lod.meshData) == 0)
+			continue;
+		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.meshData);
+		count++;
+	}
+	printf("[Renderer] Invalidated %u GPU meshes for LOD group %p\n", count, &lodGroup);
+}
+
+void sf::Renderer::InvalidateParticleSystem(const ParticleSystem& particleSystem)
+{
+	if (particleSystemData.erase(&particleSystem) > 0)
+		printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
+}
+
+void sf::Renderer::InvalidateBezierList(const BezierList& bezierList)
+{
+	Nvrhi::InvalidateBezierList(bezierList);
+}
+
+void sf::Renderer::InvalidateMaterial(const Material& material)
+{
+	std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>>::iterator it = gpu->materials.find(&material);
+	if (it == gpu->materials.end())
+		return;
+	for (std::pair<const uint32_t, NvrhiMaterial*>& p : it->second)
+	{
+		if (p.second == nullptr)
+			continue;
+		p.second->Delete();
+		delete p.second;
+	}
+	gpu->materials.erase(it);
+	printf("[Renderer] Invalidated GPU material for %p\n", &material);
+}
+
+void sf::Renderer::Terminate()
+{
+	if (gpu != nullptr)
+	{
+		Nvrhi::GetDevice()->waitForIdle();
+		for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
+		{
+			for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+			{
+				if (p.second == nullptr)
+					continue;
+				p.second->Delete();
+				delete p.second;
+			}
+		}
+		DeleteInternalMaterial(gpu->lineMaterial);
+		DeleteInternalMaterial(gpu->skyboxMaterial);
+		DeleteInternalMaterial(gpu->spriteMaterial);
+		DeleteInternalMaterial(gpu->clearMaterial);
+		Nvrhi::TerminateVector();
+		delete gpu;
+		gpu = nullptr;
+	}
+	particleSystemData.clear();
+	pendingEnvironment.Destroy();
+	Debug::Terminate();
+	Nvrhi::Terminate();
+	Nvrhi::TerminateShaderCompiler();
+}

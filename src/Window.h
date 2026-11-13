@@ -17,12 +17,7 @@ typedef HINSTANCE HMODULE;
 #endif
 
 #ifdef SF_USE_VULKAN
-enum VkResult;
-
-struct VkInstance_T;
-typedef struct VkInstance_T* VkInstance;
-struct VkSurfaceKHR_T;
-typedef struct VkSurfaceKHR_T* VkSurfaceKHR;
+#include <vulkan/vulkan_core.h>
 #endif
 
 struct GLFWwindow;
@@ -63,6 +58,7 @@ namespace sf
 		void* GetOpenGlFunctionAddress() const;
 #endif
 #ifdef SF_USE_VULKAN
+		bool ImGuiInitForVulkan(bool (*initForVulkan)(GLFWwindow*, bool));
 		const char** GetVulkanExtensions(uint32_t& extensionCount) const;
 		VkResult CreateVulkanSurface(VkInstance instance, VkSurfaceKHR& surfaceOut) const;
 #endif

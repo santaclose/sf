@@ -1,3 +1,16 @@
+newoption
+{
+	trigger = "renderer",
+	value = "API",
+	description = "Rendering backend to build",
+	allowed = {
+		{ "opengl", "OpenGL 4.6" },
+		{ "nvrhi", "NVRHI (Vulkan)" }
+	},
+	default = "opengl"
+}
+useNvrhi = _OPTIONS["renderer"] == "nvrhi"
+
 workspace "sf"
 	architecture "x64"
 	startproject "sf"
@@ -10,6 +23,9 @@ workspace "sf"
 	}
 
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
+if useNvrhi then
+	outputdir = outputdir .. "-nvrhi"
+end
 
 -- Projects
 group "Dependencies"
@@ -17,12 +33,43 @@ group "Dependencies"
 	include "vendor/Glad"
 	include "vendor/imgui"
 
+if useNvrhi then
+project "nvrhi"
+	kind "StaticLib"
+	language "C++"
+	cppdialect "C++20"
+	staticruntime "on"
+
+	targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+	objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+
+	files
+	{
+		"vendor/nvrhi/include/**.h",
+		"vendor/nvrhi/src/common/*.cpp",
+		"vendor/nvrhi/src/validation/*.cpp",
+		"vendor/nvrhi/src/vulkan/*.cpp"
+	}
+	removefiles { "vendor/nvrhi/src/common/dxgi-format.cpp" }
+
+	includedirs { "vendor/nvrhi/include" }
+	defines { "NVRHI_WITH_AFTERMATH=0" }
+
+	filter "configurations:Debug"
+		runtime "Debug"
+		symbols "on"
+
+	filter "configurations:Release"
+		runtime "Release"
+		optimize "on"
+end
+
 group ""
 
 project "sf"
 	kind "ConsoleApp"
 	language "C++"
-	cppdialect "C++17"
+	cppdialect "C++20"
 	staticruntime "on"
 
 	targetdir ("bin/" .. outputdir .. "/%{prj.name}")
@@ -50,14 +97,14 @@ project "sf"
 		"vendor/imnodes/imnodes.cpp",
 		"vendor/meshoptimizer/src/simplifier.cpp",
 		"vendor/meshoptimizer/src/remesher.cpp",
+		"vendor/slughorn/slughorn/slughorn.cpp",
 		"vendor/vendor.cpp"
 	}
 
 	defines
 	{
 		"GLFW_INCLUDE_NONE",
-		"_CRT_SECURE_NO_WARNINGS",
-		"SF_USE_OPENGL"
+		"_CRT_SECURE_NO_WARNINGS"
 	}
 
 	includedirs
@@ -77,16 +124,32 @@ project "sf"
 		"vendor/sebtext",
 		"vendor/orangeduck",
 		"vendor/imnodes",
-		"vendor/meshoptimizer/src"
+		"vendor/meshoptimizer/src",
+		"vendor/slughorn"
 	}
 
 	links 
 	{ 
 		"glfw",
-		"Glad",
 		"ImGui",
 		-- "opengl32"
 	}
+
+	if useNvrhi then
+		defines { "SF_USE_NVRHI", "SF_USE_VULKAN" }
+		includedirs { "vendor/nvrhi/include" }
+		links { "nvrhi", "vulkan", "glslang", "glslang-default-resource-limits" }
+		removefiles
+		{
+			"src/Renderer/Renderer.cpp",
+			"src/Renderer/Gl*.cpp",
+			"src/Renderer/IblHelper.cpp"
+		}
+	else
+		defines { "SF_USE_OPENGL" }
+		links { "Glad" }
+		removefiles { "src/Renderer/Nvrhi/**" }
+	end
 
 	filter "system:Windows"
 		systemversion "latest"

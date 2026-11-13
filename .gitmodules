@@ -19,3 +19,9 @@
 [submodule "vendor/imnodes"]
 	path = vendor/imnodes
 	url = https://github.com/Nelarius/imnodes.git
+[submodule "vendor/nvrhi"]
+	path = vendor/nvrhi
+	url = https://github.com/NVIDIA-RTX/NVRHI
+[submodule "vendor/slughorn"]
+	path = vendor/slughorn
+	url = https://github.com/AlphaPixel/slughorn

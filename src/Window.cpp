@@ -5,19 +5,9 @@
 #endif
 
 #ifdef SF_USE_VULKAN
-#define VK_USE_PLATFORM_WIN32_KHR
 #define GLFW_INCLUDE_VULKAN
 #endif
 #include <GLFW/glfw3.h>
-#ifdef SF_USE_VULKAN
-#ifdef SF_PLATFORM_WINDOWS
-#define GLFW_EXPOSE_NATIVE_WIN32
-#endif
-#include <GLFW/glfw3native.h>
-#endif
-#ifdef SF_USE_VULKAN
-#include <vulkan/vulkan.h>
-#endif
 
 #include <iostream>
 #include <cassert>
@@ -70,7 +60,9 @@ sf::Window::Window(const Game::InitData& gameInitData)
 	}
 #endif
 
+#ifdef SF_USE_OPENGL
 	glfwMakeContextCurrent(windowHandle);
+#endif
 	glfwSetInputMode(windowHandle, GLFW_CURSOR, cursorEnabled ? GLFW_CURSOR_NORMAL : GLFW_CURSOR_DISABLED);
 
 	/* INPUT BINDINGS */
@@ -82,7 +74,15 @@ sf::Window::Window(const Game::InitData& gameInitData)
 	GLFWgamepadstate state;
 
 	glfwSetFramebufferSizeCallback(windowHandle, WindowResizeCallback);
+#ifdef SF_USE_OPENGL
 	glfwSwapInterval(vsyncEnabled);
+#endif
+#ifdef SF_USE_VULKAN
+	/* The swapchain needs the real framebuffer size, which can differ from the requested one (e.g. tiling window managers) */
+	int framebufferWidth, framebufferHeight;
+	glfwGetFramebufferSize(windowHandle, &framebufferWidth, &framebufferHeight);
+	size = glm::uvec2(framebufferWidth, framebufferHeight);
+#endif
 
 	windowMappingForCallbacks[windowHandle] = this;
 	Input::UpdateCursorEnabled(cursorEnabled);
@@ -115,7 +115,10 @@ void sf::Window::PollEvents()
 
 void sf::Window::SwapBuffers()
 {
+#ifdef SF_USE_OPENGL
 	glfwSwapBuffers(windowHandle);
+#endif
+	/* Vulkan backends present from the renderer */
 }
 
 double sf::Window::GetTime()
@@ -171,7 +174,9 @@ void sf::Window::SetFullScreenEnabled(bool enabled)
 void sf::Window::SetVsyncEnabled(bool enabled)
 {
 	vsyncEnabled = enabled;
+#ifdef SF_USE_OPENGL
 	glfwSwapInterval(vsyncEnabled);
+#endif
 }
 
 void sf::Window::SetToolBarEnabled(bool enabled)
@@ -218,30 +223,19 @@ void* sf::Window::GetOpenGlFunctionAddress() const
 #endif
 
 #ifdef SF_USE_VULKAN
+bool sf::Window::ImGuiInitForVulkan(bool(*initForVulkan)(GLFWwindow*, bool))
+{
+	return initForVulkan(windowHandle, true);
+}
 const char** sf::Window::GetVulkanExtensions(uint32_t& extensionCount) const
 {
 	return glfwGetRequiredInstanceExtensions(&extensionCount);
 }
 VkResult sf::Window::CreateVulkanSurface(VkInstance instance, VkSurfaceKHR& surfaceOut) const
 {
-	VkWin32SurfaceCreateInfoKHR createInfo{};
-	createInfo.sType = VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR;
-	createInfo.hwnd = glfwGetWin32Window(windowHandle);
-	createInfo.hinstance = GetModuleHandle(nullptr);
-
-	VkResult surfaceCreationResult = vkCreateWin32SurfaceKHR(instance, &createInfo, nullptr, &surfaceOut);
+	VkResult surfaceCreationResult = glfwCreateWindowSurface(instance, windowHandle, nullptr, &surfaceOut);
 	if (surfaceCreationResult != VK_SUCCESS)
-	{
-		std::cout << "[Window] Failed to create win32 surface\n";
-		return surfaceCreationResult;
-	}
-
-	surfaceCreationResult = glfwCreateWindowSurface(instance, windowHandle, nullptr, &surfaceOut);
-	if (surfaceCreationResult != VK_SUCCESS)
-	{
 		std::cout << "[Window] Failed to create surface on glfw window\n";
-		return surfaceCreationResult;
-	}
 	return surfaceCreationResult;
 }
 #endif

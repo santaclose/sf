@@ -402,7 +402,7 @@ void sf::Renderer::Clear(bool clearDepth)
 {
 	RenderTarget& renderTarget = renderTargets[boundRenderTargetId];
 	glEnable(GL_SCISSOR_TEST);
-	glClearColor(renderTarget.clearColor.r, renderTarget.clearColor.g, renderTarget.clearColor.b, 0.0f);
+	glClearColor(renderTarget.clearColor.r, renderTarget.clearColor.g, renderTarget.clearColor.b, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | (clearDepth ? GL_DEPTH_BUFFER_BIT : 0));
 	glDisable(GL_SCISSOR_TEST);
 }
@@ -722,7 +722,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 	glDepthMask(GL_TRUE); // Restore depth mask
 }
 
-void sf::Renderer::DrawSprite(const Sprite& sprite, const ScreenCoordinates& screenCoordinates)
+void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenCoordinates& screenCoordinates)
 {
 	glDisable(GL_DEPTH_TEST);
 	glEnable(GL_BLEND);
@@ -730,20 +730,20 @@ void sf::Renderer::DrawSprite(const Sprite& sprite, const ScreenCoordinates& scr
 	if (!spriteShader.Initialized())
 		CreateSpriteGpuData();
 
-	if (spriteTextures.find(sprite.bitmap) == spriteTextures.end()) // create mesh data if not there
-		spriteTextures[sprite.bitmap].CreateFromBitmap(*sprite.bitmap, GlTexture::ClampToEdge, false);
+	if (spriteTextures.find(bitmapImage.bitmap) == spriteTextures.end()) // create mesh data if not there
+		spriteTextures[bitmapImage.bitmap].CreateFromBitmap(*bitmapImage.bitmap, GlTexture::ClampToEdge, false);
 
 	glm::vec2 spriteTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
-	if (sprite.alignmentH != ALIGNMENT_LEFT) spriteTopLeft.x -= ((float)sprite.bitmap->width) * (sprite.alignmentH * 0.5f);
-	if (sprite.alignmentV != ALIGNMENT_LEFT) spriteTopLeft.y -= ((float)sprite.bitmap->height) * (sprite.alignmentV * 0.5f);
+	if (bitmapImage.alignmentH != ALIGNMENT_LEFT) spriteTopLeft.x -= ((float)bitmapImage.bitmap->width) * (bitmapImage.alignmentH * 0.5f);
+	if (bitmapImage.alignmentV != ALIGNMENT_LEFT) spriteTopLeft.y -= ((float)bitmapImage.bitmap->height) * (bitmapImage.alignmentV * 0.5f);
 	spriteTopLeft = glm::vec2(glm::round(spriteTopLeft.x), glm::round(spriteTopLeft.y));
 	spriteQuad.vertices[2] = spriteTopLeft;
-	spriteQuad.vertices[0] = spriteTopLeft + glm::vec2(0.0f, (float)(sprite.bitmap->height));
-	spriteQuad.vertices[6] = spriteTopLeft + glm::vec2((float)(sprite.bitmap->width), (float)(sprite.bitmap->height));
-	spriteQuad.vertices[4] = spriteTopLeft + glm::vec2((float)(sprite.bitmap->width), 0.0f);
+	spriteQuad.vertices[0] = spriteTopLeft + glm::vec2(0.0f, (float)(bitmapImage.bitmap->height));
+	spriteQuad.vertices[6] = spriteTopLeft + glm::vec2((float)(bitmapImage.bitmap->width), (float)(bitmapImage.bitmap->height));
+	spriteQuad.vertices[4] = spriteTopLeft + glm::vec2((float)(bitmapImage.bitmap->width), 0.0f);
 
 	spriteShader.Bind();
-	spriteTextures[sprite.bitmap].Bind(0);
+	spriteTextures[bitmapImage.bitmap].Bind(0);
 	spriteShader.SetUniform1i("bitmap", 0);
 	glPolygonMode(GL_FRONT, GL_FILL);
 	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
@@ -757,6 +757,14 @@ void sf::Renderer::DrawSprite(const Sprite& sprite, const ScreenCoordinates& scr
 
 	glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
 	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+}
+
+void sf::Renderer::DrawBezierImage(const BezierImage& bezierImage, const ScreenCoordinates& screenCoordinates)
+{
+	static bool reported = false;
+	if (!reported)
+		printf("[Renderer] BezierImage is only supported by the NVRHI renderer\n");
+	reported = true;
 }
 
 void sf::Renderer::DrawText(const Text& text, const ScreenCoordinates& screenCoordinates)
@@ -953,12 +961,19 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 			glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);
 			glBufferData(GL_UNIFORM_BUFFER, sizeof(SharedGpuData), &sharedGpuData, GL_DYNAMIC_DRAW);
 
-			auto spriteRenderView = scene->GetRegistry().view<Base, Sprite, ScreenCoordinates>();
-			for (auto entity : spriteRenderView)
+			auto bitmapImageRenderView = scene->GetRegistry().view<Base, BitmapImage, ScreenCoordinates>();
+			for (auto entity : bitmapImageRenderView)
 			{
-				auto [base, sprite, screenCooordinates] = spriteRenderView.get<Base, Sprite, ScreenCoordinates>(entity);
-				if (base.isEntityEnabled && sprite.renderTargetId == i)
-					DrawSprite(sprite, screenCooordinates);
+				auto [base, bitmapImage, screenCooordinates] = bitmapImageRenderView.get<Base, BitmapImage, ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && bitmapImage.renderTargetId == i)
+					DrawBitmapImage(bitmapImage, screenCooordinates);
+			}
+			auto bezierImageRenderView = scene->GetRegistry().view<Base, BezierImage, ScreenCoordinates>();
+			for (auto entity : bezierImageRenderView)
+			{
+				auto [base, bezierImage, screenCooordinates] = bezierImageRenderView.get<Base, BezierImage, ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && bezierImage.renderTargetId == i)
+					DrawBezierImage(bezierImage, screenCooordinates);
 			}
 			auto textRenderView = scene->GetRegistry().view<Base, Text, ScreenCoordinates>();
 			for (auto entity : textRenderView)
@@ -969,6 +984,10 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 			}
 		}
 	}
+}
+
+void sf::Renderer::InvalidateBezierList(const BezierList& bezierList)
+{
 }
 
 void sf::Renderer::InvalidateMeshData(const MeshData& meshData)

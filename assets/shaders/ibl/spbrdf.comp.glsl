@@ -14,7 +14,7 @@ const uint NumSamples = 1024;
 const float InvNumSamples = 1.0 / float(NumSamples);
 
 #if VULKAN
-layout(set=0, binding=1, rg16f) restrict writeonly uniform image2D LUT;
+layout(set=0, binding=2, IMAGE_FORMAT) restrict writeonly uniform image2D LUT;
 #else
 layout(binding=0, rg16f) restrict writeonly uniform image2D LUT;
 #endif // VULKAN
@@ -45,7 +45,7 @@ vec3 sampleGGX(float u1, float u2, float roughness)
 	float alpha = roughness * roughness;
 
 	float cosTheta = sqrt((1.0 - u2) / (1.0 + (alpha*alpha - 1.0) * u2));
-	float sinTheta = sqrt(1.0 - cosTheta*cosTheta); // Trig. identity
+	float sinTheta = sqrt(max(0.0, 1.0 - cosTheta*cosTheta)); // Trig. identity, clamped since cosTheta can round above 1 when roughness is 0
 	float phi = TwoPI * u1;
 
 	// Convert to Cartesian upon return.

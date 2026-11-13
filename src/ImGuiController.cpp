@@ -3,7 +3,9 @@
 #include <string>
 
 #include <backends/imgui_impl_glfw.h>
+#ifdef SF_USE_OPENGL
 #include <backends/imgui_impl_opengl3.h>
+#endif
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <imnodes.h>
@@ -16,6 +18,10 @@
 #include <Renderer/RenderTarget.h>
 #include <Renderer/Renderer.h>
 #include <Renderer/ImGuiDisplayPanel.h>
+#ifdef SF_USE_NVRHI
+#include <Renderer/Nvrhi/NvrhiContext.h>
+#include <Renderer/Nvrhi/NvrhiImGui.h>
+#endif
 
 #include <Scene/Scene.h>
 #include <Scene/Entity.h>
@@ -73,8 +79,15 @@ void sf::ImGuiController::Initialize(Window& window, const Game::InitData& gameI
 #endif
 
 	// Setup Platform/Renderer bindings
+#ifdef SF_USE_OPENGL
 	window.ImGuiInitForOpenGL(ImGui_ImplGlfw_InitForOpenGL);
 	ImGui_ImplOpenGL3_Init();
+#endif
+#ifdef SF_USE_NVRHI
+	window.ImGuiInitForVulkan(ImGui_ImplGlfw_InitForVulkan);
+	bool imGuiRendererInitializedSuccessfully = sf::Renderer::Nvrhi::ImGuiRenderer::Initialize();
+	assert(imGuiRendererInitializedSuccessfully);
+#endif
 
 	// Setup Dear ImGui style
 	ImGui::StyleColorsDark();
@@ -113,7 +126,14 @@ void sf::ImGuiController::UnlockActiveDisplayPanel()
 
 void sf::ImGuiController::Terminate()
 {
+#ifdef SF_USE_OPENGL
 	ImGui_ImplOpenGL3_Shutdown();
+#endif
+#ifdef SF_USE_NVRHI
+	for (ImGuiDisplayPanel* displayPanel : displayPanels)
+		displayPanel->Delete();
+	sf::Renderer::Nvrhi::ImGuiRenderer::Shutdown();
+#endif
 	ImGui_ImplGlfw_Shutdown();
 	ImNodes::DestroyContext();
 	ImGui::DestroyContext();
@@ -122,6 +142,11 @@ void sf::ImGuiController::Terminate()
 
 void sf::ImGuiController::Tick(float deltaTime)
 {
+#ifdef SF_USE_NVRHI
+	/* Everything until the end of this function is recorded into the frame's command list */
+	bool frameActive = sf::Renderer::Nvrhi::BeginFrame();
+#endif
+
 	/* Draw scenes */
 	sf::Renderer::DrawFramebuffer(window->GetFramebufferToDraw(), deltaTime);
 
@@ -134,7 +159,9 @@ void sf::ImGuiController::Tick(float deltaTime)
 	if (Input::KeyDown(Input::Enter) && (Input::Key(Input::LeftAlt) || Input::Key(Input::RightAlt)))
 		window->SetFullScreenEnabled(!window->GetFullScreenEnabled());
 
+#ifdef SF_USE_OPENGL
 	ImGui_ImplOpenGL3_NewFrame();
+#endif
 	ImGui_ImplGlfw_NewFrame();
 	ImGui::NewFrame();
 	{
@@ -237,7 +264,14 @@ void sf::ImGuiController::Tick(float deltaTime)
 
 	// Render dear imgui into screen
 	ImGui::Render();
+#ifdef SF_USE_OPENGL
 	ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+#endif
+#ifdef SF_USE_NVRHI
+	if (frameActive)
+		sf::Renderer::Nvrhi::ImGuiRenderer::Render(ImGui::GetDrawData(), sf::Renderer::Nvrhi::GetSwapchainFramebuffer());
+	sf::Renderer::Nvrhi::EndFrame();
+#endif
 #ifdef SF_PLATFORM_WINDOWS
 	if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
 		window->HandleImGuiViewports(ImGui::UpdatePlatformWindows, ImGui::RenderPlatformWindowsDefault);

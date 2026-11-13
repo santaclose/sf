@@ -1,6 +1,8 @@
 #include "DebugDraw.h"
 
+#ifdef SF_USE_OPENGL
 #include <Renderer/GlShader.h>
+#endif
 
 namespace sf::Renderer::Debug {
 
@@ -9,11 +11,8 @@ namespace sf::Renderer::Debug {
 	glm::vec3 meshSphereColor = { 0.0f, 1.0f, 0.0f };
 	glm::vec3 skinnedMeshSphereColor = { 0.0f, 0.8f, 0.8f };
 
-	struct LineVertex {
-		glm::vec3 pos;
-		glm::vec3 color;
-	};
 	std::vector<LineVertex> lineVector;
+#ifdef SF_USE_OPENGL
 	bool lineDataInitialized = false;
 	uint32_t lineVBO, lineVAO;
 	GlShader lineShader;
@@ -21,6 +20,7 @@ namespace sf::Renderer::Debug {
 		Buffer::Component::Position,
 		Buffer::Component::Color
 	});
+#endif
 }
 
 void sf::Renderer::Debug::AddLine(const glm::vec3& a, const glm::vec3& b, const glm::vec3& color)
@@ -120,6 +120,12 @@ void sf::Renderer::Debug::AddSkinnedMeshBoundingSphere(const SphereCollider& sph
 	AddLine(sc.center + glm::vec3(0.0f, 0.0f, sc.radius), sc.center - glm::vec3(0.0f, 0.0f, sc.radius), skinnedMeshSphereColor);
 }
 
+const std::vector<sf::Renderer::Debug::LineVertex>& sf::Renderer::Debug::GetLines()
+{
+	return lineVector;
+}
+
+#ifdef SF_USE_OPENGL
 void sf::Renderer::Debug::Draw(uint32_t sharedGpuDataUbo)
 {
 	if (lineVector.size() == 0)
@@ -165,6 +171,7 @@ void sf::Renderer::Debug::Draw(uint32_t sharedGpuDataUbo)
 	glBindBuffer(GL_ARRAY_BUFFER, 0);
 	glEnable(GL_DEPTH_TEST);
 }
+#endif
 
 void sf::Renderer::Debug::FrameEnd()
 {
@@ -173,10 +180,12 @@ void sf::Renderer::Debug::FrameEnd()
 
 void sf::Renderer::Debug::Terminate()
 {
+#ifdef SF_USE_OPENGL
 	if (lineDataInitialized)
 	{
 		lineShader.Delete();
 		glDeleteBuffers(1, &lineVBO);
 		glDeleteVertexArrays(1, &lineVAO);
 	}
+#endif
 }

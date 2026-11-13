@@ -1,4 +1,5 @@
 #include "GlShader.h"
+#include "ShaderSource.h"
 
 #include <iostream>
 #include <string>
@@ -7,145 +8,6 @@
 #include <cassert>
 #include <cstring>
 
-namespace
-{
-	void ResolveIncludes(std::string& shaderSource)
-	{
-		for (int i = 0; i < shaderSource.length(); i++)
-		{
-			if (strncmp(shaderSource.data() + i, "\n#include <", 11) == 0)
-			{
-				int j = i + 11;
-				for (; shaderSource[j] != '>'; j++);
-				std::string filePath = shaderSource.substr(i + 11, j - (i + 11));
-				std::ifstream ifs(filePath);
-				if (ifs.fail())
-					std::cout << "[GlShader] Could not read shader include file: " << filePath << std::endl;
-				std::string includeText((std::istreambuf_iterator<char>(ifs)), (std::istreambuf_iterator<char>()));
-				shaderSource = shaderSource.substr(0, i + 1) + "\n// INCLUDE BEGIN (" + filePath + ")\n" + includeText + "\n// INCLUDE END (" + filePath + ")\n" + shaderSource.substr(j + 1);
-			}
-		}
-	}
-
-	std::string GenerateVertexAttributeShaderHeader(sf::Buffer::Layout vertexBufferLayout, bool isVertexShader = true)
-	{
-		uint32_t currentLocation = 0;
-		std::string out = "";
-		// std::vector<sf::BufferComponentInfo> perComponentInfo = vertexBufferLayout.GetComponentInfos();
-		// for (const sf::BufferComponentInfo& bci : perComponentInfo)
-
-		const sf::Buffer::LayoutInfo& layout = vertexBufferLayout.GetInfo();
-		for (const auto& [component, componentInfo] : layout.components)
-		{
-			if (isVertexShader)
-			{
-				out += "layout(location = " + std::to_string(currentLocation) + ") in ";
-				switch (componentInfo.dataType)
-				{
-					case sf::DataType::f32:
-						out += "float"; break;
-					case sf::DataType::vec2f32:
-						out += "vec2"; break;
-					case sf::DataType::vec3f32:
-						out += "vec3"; break;
-					case sf::DataType::vec4f32:
-						out += "vec4"; break;
-					default:
-						assert(!"Missing type, should add to this switch");
-				}
-				out += " ";
-			}
-			switch (component)
-			{
-				case sf::Buffer::Component::Position:
-					out += (isVertexShader ? "VA_Position;\n#define HAS_VA_Position 1\n" : "#define HAS_VA_Position 1\n"); break;
-				case sf::Buffer::Component::Normal:
-					out += (isVertexShader ? "VA_Normal;\n#define HAS_VA_Normal 1\n" : "#define HAS_VA_Normal 1\n"); break;
-				case sf::Buffer::Component::Tangent:
-					out += (isVertexShader ? "VA_Tangent;\n#define HAS_VA_Tangent 1\n" : "#define HAS_VA_Tangent 1\n"); break;
-				case sf::Buffer::Component::Color:
-					out += (isVertexShader ? "VA_Color;\n#define HAS_VA_Color 1\n" : "#define HAS_VA_Color 1\n"); break;
-				case sf::Buffer::Component::UV:
-					out += (isVertexShader ? "VA_UV;\n#define HAS_VA_UV 1\n" : "#define HAS_VA_UV 1\n"); break;
-				case sf::Buffer::Component::AO:
-					out += (isVertexShader ? "VA_AO;\n#define HAS_VA_AO 1\n" : "#define HAS_VA_AO 1\n"); break;
-				case sf::Buffer::Component::BoneWeights:
-					out += (isVertexShader ? "VA_BoneWeights;\n#define HAS_VA_BoneWeights 1\n" : "#define HAS_VA_BoneWeights 1\n"); break;
-				case sf::Buffer::Component::BoneIndices:
-					out += (isVertexShader ? "VA_BoneIndices;\n#define HAS_VA_BoneIndices 1\n" : "#define HAS_VA_BoneIndices 1\n"); break;
-			}
-			currentLocation++;
-		}
-		return out;
-	}
-
-	std::string GenerateBufferShaderHeader(const sf::Material& material)
-	{
-		std::string out = "";
-		for (uint32_t i = 0; i < material.buffers.size(); i++)
-		{
-			const sf::MaterialBuffer& mb = material.buffers[i];
-			out += "layout (std430, binding = " + std::to_string(i) + ") buffer _" + std::string(mb.name) + "\n";
-			out += "{\n\t";
-			switch (mb.dataType)
-			{
-			case sf::DataType::f32:
-				out += "float";
-				break;
-			case sf::DataType::u32:
-				out += "uint";
-				break;
-			case sf::DataType::i32:
-				out += "int";
-				break;
-			default:
-				assert(!"Invalid type for buffer");
-				break;
-			}
-			out += " " + std::string(mb.name) + "[];\n";
-			out += "};\n";
-
-			if (mb.layout == 0u)
-				continue;
-
-			const sf::Buffer::LayoutInfo& layout =  mb.layout.GetInfo();
-			for (const auto& [component, componentInfo] : layout.components)
-			{
-				/* Only 4 byte element buffers are supported */
-				uint32_t stride = layout.GetSize() / 4u;
-				uint32_t baseOffset = componentInfo.byteOffset / 4u;
-				switch (component)
-				{
-				case sf::Buffer::Component::Position:
-					out += "#define " + std::string(mb.name) + "_LOAD_POSITION vec3(" +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "])\n";
-					break;
-				case sf::Buffer::Component::Rotation:
-					out += "#define " + std::string(mb.name) + "_LOAD_ROTATION vec4(" +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 3) + "])\n";
-					break;
-				case sf::Buffer::Component::Scale:
-					out += "#define " + std::string(mb.name) + "_LOAD_SCALE " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
-					break;
-				case sf::Buffer::Component::SpawnTime:
-					out += "#define " + std::string(mb.name) + "_LOAD_SPAWN_TIME " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
-					break;
-				default:
-					assert(!"Buffer component not handled");
-					break;
-				}
-			}
-		}
-		return out;
-	}
-}
 
 uint32_t sf::GlShader::CheckLinkStatusAndReturnProgram(uint32_t program, bool outputErrorMessages)
 {
@@ -252,16 +114,16 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 			(std::istreambuf_iterator<char>()));
 		if (material.UsesTaskShader())
 		{
-			taskShaderSource = GenerateBufferShaderHeader(material) + taskShaderSource;
+			taskShaderSource = ShaderSource::GenerateBufferShaderHeader(material) + taskShaderSource;
 			taskShaderSource = "#version 460\n#extension GL_NV_mesh_shader : require\n" + taskShaderSource;
 		}
-		meshShaderSource = GenerateBufferShaderHeader(material) + meshShaderSource;
+		meshShaderSource = ShaderSource::GenerateBufferShaderHeader(material) + meshShaderSource;
 		meshShaderSource = "#version 460\n#extension GL_NV_mesh_shader : require\n" + meshShaderSource;
 		fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragShaderSource;
 		if (material.UsesTaskShader())
-			ResolveIncludes(taskShaderSource);
-		ResolveIncludes(meshShaderSource);
-		ResolveIncludes(fragShaderSource);
+			ShaderSource::ResolveIncludes(taskShaderSource);
+		ShaderSource::ResolveIncludes(meshShaderSource);
+		ShaderSource::ResolveIncludes(fragShaderSource);
 
 		gl_id = glCreateProgram();
 		std::cout << "[GlShader] Created program with id " << gl_id << std::endl;
@@ -338,29 +200,29 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	fragShaderSource = std::string((std::istreambuf_iterator<char>(ifs4)),
 		(std::istreambuf_iterator<char>()));
 
-	vertShaderSource = GenerateBufferShaderHeader(material) + vertShaderSource;
-	vertShaderSource = GenerateVertexAttributeShaderHeader(vertexBufferLayout) + vertShaderSource;
+	vertShaderSource = ShaderSource::GenerateBufferShaderHeader(material) + vertShaderSource;
+	vertShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout) + vertShaderSource;
 	vertShaderSource = "#version 460\n" + vertShaderSource;
 	if (material.UsesTessellation())
 	{
-		tescShaderSource = GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + tescShaderSource;
+		tescShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + tescShaderSource;
 		tescShaderSource = "layout (vertices=" + std::to_string(material.tessPatchVertexCount) + ") out;\n#define VERTICES_PER_PATCH " +
 			std::to_string(material.tessPatchVertexCount) + std::string("\n") + tescShaderSource;
 		tescShaderSource = "#version 460\n" + tescShaderSource;
-		teseShaderSource = GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + teseShaderSource;
+		teseShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + teseShaderSource;
 		teseShaderSource = "layout (" + std::string(material.tessPatchVertexCount == 3 ? "triangles" : "quads") + ", " + material.tessSpacing + ", " + material.tessWinding + ") in;\n#define VERTICES_PER_PATCH " +
 			std::to_string(material.tessPatchVertexCount) + std::string("\n") + teseShaderSource;
 		teseShaderSource = "#version 460\n" + teseShaderSource;
 	}
 	fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragShaderSource;
 
-	ResolveIncludes(vertShaderSource);
+	ShaderSource::ResolveIncludes(vertShaderSource);
 	if (material.UsesTessellation())
 	{
-		ResolveIncludes(tescShaderSource);
-		ResolveIncludes(teseShaderSource);
+		ShaderSource::ResolveIncludes(tescShaderSource);
+		ShaderSource::ResolveIncludes(teseShaderSource);
 	}
-	ResolveIncludes(fragShaderSource);
+	ShaderSource::ResolveIncludes(fragShaderSource);
 
 	gl_id = glCreateProgram();
 	std::cout << "[GlShader] Created program with id " << gl_id << std::endl;
@@ -414,7 +276,7 @@ void sf::GlShader::CreateComputeFromFile(const std::string& computeShaderPath)
 		std::cout << "[GlShader] Could not read compute shader file: " << computeShaderPathGlsl << std::endl;
 	std::string computeShaderSource((std::istreambuf_iterator<char>(ifs)),
 		(std::istreambuf_iterator<char>()));
-	ResolveIncludes(computeShaderSource);
+	ShaderSource::ResolveIncludes(computeShaderSource);
 	gl_id = glCreateProgram();
 	std::cout << "[GlShader] Created program with id " << gl_id << std::endl;
 	uint32_t cs = CompileShader(GL_COMPUTE_SHADER, computeShaderSource);

@@ -14,7 +14,8 @@
 #include <Components/Mesh.h>
 #include <Components/SkinnedMesh.h>
 #include <Components/ScreenCoordinates.h>
-#include <Components/Sprite.h>
+#include <Components/BitmapImage.h>
+#include <Components/BezierImage.h>
 #include <Components/SphereCollider.h>
 #include <Components/CapsuleCollider.h>
 #include <Components/BoxCollider.h>

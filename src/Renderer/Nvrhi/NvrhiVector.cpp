@@ -26,6 +26,9 @@ namespace sf::Renderer::Nvrhi
 		constexpr float SpaceSizeEm = 0.333f;
 		constexpr float LineHeightEm = 1.3f;
 		constexpr float GlyphBoundsPaddingEm = 0.005f;
+		/* Glyph outlines are baked into the font atlas for this width, wider Text::outlineWidth values are clamped */
+		constexpr float MaxOutlineWidthEm = 0.15f;
+		constexpr uint8_t OutlineKeyMask = 1;
 
 		enum class PaintType
 		{
@@ -75,6 +78,8 @@ namespace sf::Renderer::Nvrhi
 		{
 			bool hasShape = false;
 			slughorn::Atlas::Shape shape;
+			bool hasOutlineShape = false;
+			slughorn::Atlas::Shape outlineShape; // the same curves as a stroke, only built for outlined text
 			float advance = 0.0f; // all in em
 			float minX = 0.0f;
 			float maxX = 0.0f;
@@ -83,6 +88,7 @@ namespace sf::Renderer::Nvrhi
 		struct Font
 		{
 			bool valid = false;
+			bool hasOutlines = false;
 			std::unordered_map<uint32_t, Glyph> glyphs; // by codepoint
 			Glyph missingGlyph;
 			GpuAtlas atlas;
@@ -240,8 +246,9 @@ namespace sf::Renderer::Nvrhi
 			return true;
 		}
 
-		/* Builds a glyph from stb_truetype's outline, which closes every contour and is in font units with y going up */
-		bool AddGlyphShape(const stbtt_fontinfo& fontInfo, int glyphIndex, float emPerUnit, slughorn::Atlas& atlas)
+		/* Builds a glyph from stb_truetype's outline, which closes every contour and is in font units with y going up,
+		with a stroke radius the same contours are added again as the glyph's outline */
+		bool AddGlyphShape(const stbtt_fontinfo& fontInfo, int glyphIndex, float emPerUnit, float outlineRadius, slughorn::Atlas& atlas)
 		{
 			stbtt_vertex* vertices = nullptr;
 			int vertexCount = stbtt_GetGlyphShape(&fontInfo, glyphIndex, &vertices);
@@ -265,15 +272,22 @@ namespace sf::Renderer::Nvrhi
 			if (shapeInfo.curves.empty())
 				return false;
 			atlas.addShape(slughorn::Key((uint32_t) glyphIndex), shapeInfo);
+			if (outlineRadius > 0.0f)
+			{
+				shapeInfo.strokeRadius = outlineRadius;
+				atlas.addShape(slughorn::Key((uint32_t) glyphIndex, OutlineKeyMask), shapeInfo);
+			}
 			return true;
 		}
 
-		Font* GetFont(const char* fontPath)
+		/* The first outlined text using a font rebuilds its atlas with the outline shapes */
+		Font* GetFont(const char* fontPath, bool withOutlines)
 		{
 			std::unordered_map<std::string, Font>::iterator it = state->fonts.find(fontPath);
-			if (it != state->fonts.end())
+			if (it != state->fonts.end() && (!it->second.valid || !withOutlines || it->second.hasOutlines))
 				return it->second.valid ? &it->second : nullptr;
 			Font& font = state->fonts[fontPath];
+			font = Font();
 
 			std::string ttf;
 			stbtt_fontinfo fontInfo;
@@ -298,7 +312,7 @@ namespace sf::Renderer::Nvrhi
 			std::unordered_map<int, bool> glyphHasShape;
 			for (const std::pair<uint32_t, int>& codepointGlyph : codepointGlyphs)
 				if (glyphHasShape.find(codepointGlyph.second) == glyphHasShape.end())
-					glyphHasShape[codepointGlyph.second] = AddGlyphShape(fontInfo, codepointGlyph.second, emPerUnit, atlas);
+					glyphHasShape[codepointGlyph.second] = AddGlyphShape(fontInfo, codepointGlyph.second, emPerUnit, withOutlines ? MaxOutlineWidthEm : 0.0f, atlas);
 			atlas.build();
 			if (!CreateGpuAtlas(atlas, font.atlas))
 				return nullptr;
@@ -320,6 +334,10 @@ namespace sf::Renderer::Nvrhi
 					glyph.hasShape = shape.has_value();
 					if (shape)
 						glyph.shape = *shape;
+					std::optional<slughorn::Atlas::Shape> outlineShape = atlas.getShape(slughorn::Key((uint32_t) codepointGlyph.second, OutlineKeyMask));
+					glyph.hasOutlineShape = outlineShape.has_value();
+					if (outlineShape)
+						glyph.outlineShape = *outlineShape;
 				}
 				if (codepointGlyph.first == ~0u)
 					font.missingGlyph = glyph;
@@ -327,6 +345,7 @@ namespace sf::Renderer::Nvrhi
 					font.glyphs[codepointGlyph.first] = glyph;
 			}
 			font.valid = true;
+			font.hasOutlines = withOutlines;
 			printf("[NvrhiVector] Loaded font %s with %u glyphs\n", fontPath, (uint32_t) font.glyphs.size());
 			return &font;
 		}
@@ -398,7 +417,7 @@ namespace sf::Renderer::Nvrhi
 		}
 
 		/* Two triangles covering the shape bounds plus a pixel for antialiasing, emToPixels can flip y */
-		void AppendShape(const slughorn::Atlas::Shape& shape, const ShapePaint& paint, const glm::vec2& origin, const glm::vec2& emToPixels, std::vector<Vertex>& vertices)
+		void AppendShape(const slughorn::Atlas::Shape& shape, const ShapePaint& paint, const glm::vec2& origin, const glm::vec2& emToPixels, float strokeRadius, std::vector<Vertex>& vertices)
 		{
 			float pixelsPerEm = glm::min(glm::abs(emToPixels.x), glm::abs(emToPixels.y));
 			if (pixelsPerEm <= 0.0f)
@@ -414,7 +433,7 @@ namespace sf::Renderer::Nvrhi
 			vertex.shapeData = glm::vec4((float) shape.bandTexX, (float) shape.bandTexY, (float) shape.bandMaxX, (float) shape.bandMaxY);
 			vertex.gradientX = paint.gradientX;
 			vertex.gradientY = paint.gradientY;
-			vertex.strokeRadius = shape.strokeRadius;
+			vertex.strokeRadius = strokeRadius;
 			for (uint32_t corner : { 0, 1, 2, 0, 2, 3 })
 			{
 				vertex.emCoord = corners[corner];
@@ -489,7 +508,9 @@ void sf::Renderer::Nvrhi::DrawVectorText(const Text& text, const glm::vec2& anch
 {
 	if (text.fontPath == nullptr || text.string == nullptr || !Initialize())
 		return;
-	Font* font = GetFont(text.fontPath);
+	/* The stroke is centered on the glyph contour and the fill covers its inner half */
+	float outlineRadius = glm::clamp(text.outlineWidth, 0.0f, MaxOutlineWidthEm);
+	Font* font = GetFont(text.fontPath, outlineRadius > 0.0f);
 	if (font == nullptr)
 		return;
 
@@ -533,22 +554,35 @@ void sf::Renderer::Nvrhi::DrawVectorText(const Text& text, const glm::vec2& anch
 		text.alignmentV == ALIGNMENT_CENTER ? LineHeightEm * ((float) lineCount - 2.0f) * 0.5f :
 		text.alignmentV == ALIGNMENT_BOTTOM ? LineHeightEm * ((float) lineCount - 1.0f) :
 		-LineHeightEm;
-	std::vector<Vertex> vertices;
-	vertices.reserve(placedGlyphs.size() * 6);
-	ShapePaint paint;
-	paint.color = text.color;
+	std::vector<glm::vec2> origins;
+	origins.reserve(placedGlyphs.size());
 	for (const PlacedGlyph& placedGlyph : placedGlyphs)
 	{
-		if (!placedGlyph.glyph->hasShape)
-			continue;
 		float lineWidth = lineWidths[placedGlyph.line] * text.size;
 		float alignmentOffset = text.alignmentH == ALIGNMENT_RIGHT ? lineWidth : text.alignmentH == ALIGNMENT_CENTER ? lineWidth * 0.5f : 0.0f;
-		glm::vec2 origin = glm::vec2(
+		origins.push_back(glm::vec2(
 			anchor.x + placedGlyph.penX * text.size - alignmentOffset,
-			anchor.y - (alignedLine - LineHeightEm * (float) placedGlyph.line) * text.size);
-		/* Fonts have y going up */
-		AppendShape(placedGlyph.glyph->shape, paint, origin, glm::vec2(text.size, -text.size), vertices);
+			anchor.y - (alignedLine - LineHeightEm * (float) placedGlyph.line) * text.size));
 	}
+
+	/* Fonts have y going up */
+	glm::vec2 emToPixels = glm::vec2(text.size, -text.size);
+	std::vector<Vertex> vertices;
+	vertices.reserve(placedGlyphs.size() * (outlineRadius > 0.0f ? 12 : 6));
+	/* Every outline goes before every fill so outlines don't cover the neighbouring glyphs */
+	if (outlineRadius > 0.0f)
+	{
+		ShapePaint outlinePaint;
+		outlinePaint.color = text.outlineColor;
+		for (uint32_t i = 0; i < placedGlyphs.size(); i++)
+			if (placedGlyphs[i].glyph->hasOutlineShape)
+				AppendShape(placedGlyphs[i].glyph->outlineShape, outlinePaint, origins[i], emToPixels, outlineRadius, vertices);
+	}
+	ShapePaint paint;
+	paint.color = text.color;
+	for (uint32_t i = 0; i < placedGlyphs.size(); i++)
+		if (placedGlyphs[i].glyph->hasShape)
+			AppendShape(placedGlyphs[i].glyph->shape, paint, origins[i], emToPixels, 0.0f, vertices);
 	Draw(font->atlas, vertices, target);
 }
 
@@ -563,7 +597,7 @@ void sf::Renderer::Nvrhi::DrawBezierList(const BezierList& bezierList, const glm
 	vertices.reserve(data->shapes.size() * 6);
 	float pixelsPerEm = scale / data->emPerUnit;
 	for (const BezierListShape& shape : data->shapes)
-		AppendShape(shape.shape, shape.paint, topLeft, glm::vec2(pixelsPerEm, pixelsPerEm), vertices);
+		AppendShape(shape.shape, shape.paint, topLeft, glm::vec2(pixelsPerEm, pixelsPerEm), shape.shape.strokeRadius, vertices);
 	Draw(data->atlas, vertices, target);
 }
 

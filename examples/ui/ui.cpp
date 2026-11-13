@@ -83,6 +83,8 @@ namespace sf
 			e_txt.fontPath = "assets/examples/mE5BOuZKGln_Ex0uYKpIaw.ttf";
 			e_txt.string = textStringA;
 			e_txt.size = 50.0f;
+			e_txt.outlineColor = { 1.0f, 0.2f, 0.2f, 1.0f };
+			e_txt.outlineWidth = 0.04f;
 			e_txt.alignmentH = ALIGNMENT_LEFT;
 			e_txt.alignmentV = ALIGNMENT_TOP;
 		}
@@ -96,6 +98,8 @@ namespace sf
 			e_txt.fontPath = "assets/examples/4UaHrEJDsxBrF37olUeDx63j5pN1MwI.ttf";
 			e_txt.string = textStringB;
 			e_txt.size = 50.0f;
+			e_txt.outlineColor = { 0.2f, 0.4f, 1.0f, 1.0f };
+			e_txt.outlineWidth = 0.03f;
 			e_txt.alignmentH = ALIGNMENT_RIGHT;
 			e_txt.alignmentV = ALIGNMENT_BOTTOM;
 		}
@@ -109,6 +113,8 @@ namespace sf
 			e_txt.fontPath = "assets/examples/pe1kMImSLYBIv1o4X1M8cce4OdVisMz5nZRqy6cmmmU3t2FQWEAEOvV9wNvrwlNstMKW3Y6K5WMwXeVy3GboJ0kTHmqP92UnK_c.ttf";
 			e_txt.string = textStringC;
 			e_txt.size = 50.0f;
+			e_txt.outlineColor = { 0.1f, 0.8f, 0.3f, 1.0f };
+			e_txt.outlineWidth = 0.0f;
 			e_txt.alignmentH = ALIGNMENT_CENTER;
 			e_txt.alignmentV = ALIGNMENT_CENTER;
 		}
@@ -167,6 +173,8 @@ namespace sf
 				textA.GetComponent<Text>().alignmentH = Math::Mod(textA.GetComponent<Text>().alignmentH, 3);
 				textA.GetComponent<Text>().alignmentV = Math::Mod(textA.GetComponent<Text>().alignmentV, 3);
 				ImGui::ColorPicker4("Color", &textA.GetComponent<Text>().color.x);
+				ImGui::DragFloat("Outline width", &textA.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
+				ImGui::ColorPicker4("Outline color", &textA.GetComponent<Text>().outlineColor.x);
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Text B"))
@@ -180,6 +188,8 @@ namespace sf
 				textB.GetComponent<Text>().alignmentH = Math::Mod(textB.GetComponent<Text>().alignmentH, 3);
 				textB.GetComponent<Text>().alignmentV = Math::Mod(textB.GetComponent<Text>().alignmentV, 3);
 				ImGui::ColorPicker4("Color", &textB.GetComponent<Text>().color.x);
+				ImGui::DragFloat("Outline width", &textB.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
+				ImGui::ColorPicker4("Outline color", &textB.GetComponent<Text>().outlineColor.x);
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Text C"))
@@ -193,6 +203,8 @@ namespace sf
 				textC.GetComponent<Text>().alignmentH = Math::Mod(textC.GetComponent<Text>().alignmentH, 3);
 				textC.GetComponent<Text>().alignmentV = Math::Mod(textC.GetComponent<Text>().alignmentV, 3);
 				ImGui::ColorPicker4("Color", &textC.GetComponent<Text>().color.x);
+				ImGui::DragFloat("Outline width", &textC.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
+				ImGui::ColorPicker4("Outline color", &textC.GetComponent<Text>().outlineColor.x);
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Bitmap image"))

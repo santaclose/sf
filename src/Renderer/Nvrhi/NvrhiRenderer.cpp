@@ -74,6 +74,7 @@ namespace sf::Renderer
 		float cycleCurrentTime = 0.0f;
 		uint32_t currentParticle = 0;
 		uint32_t particlesToWaitFor = 0;
+		bool emitRequested = false; // emit can be true in frames between emissions
 	};
 	std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystemData;
 
@@ -792,9 +793,10 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 	}
 	ParticleSystemData& data = particleSystemData[&particleSystem];
 
+	data.emitRequested |= particleSystem.emit;
 	if (data.emissionTimer < 0.0f)
 	{
-		if (particleSystem.emit)
+		if (data.emitRequested)
 		{
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
@@ -836,11 +838,12 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 			particleBufferLayout.GetSize() * particleSystem.particlesPerEmission);
 
 		data.emissionTimer += particleSystem.timeBetweenEmissions;
-		if (particleSystem.emit)
+		if (data.emitRequested)
 			data.particlesToWaitFor = particleSystem.particleCount;
 		else if (data.particlesToWaitFor > 0u)
 			data.particlesToWaitFor -= particleSystem.particlesPerEmission;
 		data.currentParticle = (data.currentParticle + particleSystem.particlesPerEmission) % particleSystem.particleCount;
+		data.emitRequested = false;
 	}
 
 	if (data.particlesToWaitFor != 0)

@@ -51,6 +51,7 @@ namespace sf::Renderer
 		float cycleCurrentTime = 0.0f;
 		uint32_t currentParticle = 0;
 		uint32_t particlesToWaitFor = 0;
+		bool emitRequested = false; // emit can be true in frames between emissions
 		uint32_t gl_ssbo;
 	};
 
@@ -649,9 +650,10 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 		particleSystemData[&particleSystem] = newParticleData;
 	}
 
+	particleSystemData[&particleSystem].emitRequested |= particleSystem.emit;
 	if (particleSystemData[&particleSystem].emissionTimer < 0.0f)
 	{
-		if (particleSystem.emit)
+		if (particleSystemData[&particleSystem].emitRequested)
 		{
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
@@ -693,11 +695,12 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 			particleBufferLayout.GetSize() * particleSystem.particlesPerEmission);
 
 		particleSystemData[&particleSystem].emissionTimer += particleSystem.timeBetweenEmissions;
-		if (particleSystem.emit)
+		if (particleSystemData[&particleSystem].emitRequested)
 			particleSystemData[&particleSystem].particlesToWaitFor = particleSystem.particleCount;
 		else if (particleSystemData[&particleSystem].particlesToWaitFor > 0u)
 			particleSystemData[&particleSystem].particlesToWaitFor -=  particleSystem.particlesPerEmission;
 		particleSystemData[&particleSystem].currentParticle = (particleSystemData[&particleSystem].currentParticle + particleSystem.particlesPerEmission) % particleSystem.particleCount;
+		particleSystemData[&particleSystem].emitRequested = false;
 	}
 
 	if (particleSystemData[&particleSystem].particlesToWaitFor != 0)

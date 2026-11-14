@@ -101,7 +101,7 @@ void sf::GlSkybox::Draw(const glm::mat4& viewMatrix, const glm::mat4& projection
 	glDisable(GL_DEPTH_TEST);
 
 	shader.Bind();
-	glPolygonMode(GL_FRONT, GL_FILL);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
 

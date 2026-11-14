@@ -71,13 +71,10 @@ void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const
 	switch (m_material->drawMode)
 	{
 	case MaterialDrawMode::Fill:
-		glPolygonMode(GL_FRONT, GL_FILL);
+		glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 		break;
 	case MaterialDrawMode::Lines:
-		glPolygonMode(GL_FRONT, GL_LINE);
-		break;
-	case MaterialDrawMode::Points:
-		glPolygonMode(GL_FRONT, GL_POINT);
+		glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
 		break;
 	default:
 		assert(!"Invalid draw mode");

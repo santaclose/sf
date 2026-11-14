@@ -363,7 +363,7 @@ bool sf::Renderer::Initialize(const Window& window, const Game::InitData& gameIn
 	std::cout << "[Renderer] Renderer: " << glGetString(GL_RENDERER) << std::endl;
 	std::cout << "[Renderer] OpenGL version supported " << glGetString(GL_VERSION) << std::endl;
 
-	glPolygonMode(GL_FRONT, GL_FILL);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	glCullFace(GL_BACK);
 
 	glDepthMask(GL_TRUE);
@@ -748,7 +748,7 @@ void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenC
 	spriteShader.Bind();
 	spriteTextures[bitmapImage.bitmap].Bind(0);
 	spriteShader.SetUniform1i("bitmap", 0);
-	glPolygonMode(GL_FRONT, GL_FILL);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
 
@@ -836,7 +836,7 @@ void sf::Renderer::DrawText(const Text& text, const ScreenCoordinates& screenCoo
 	}
 
 	textShader.Bind();
-	glPolygonMode(GL_FRONT, GL_FILL);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
 	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
 	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
 	textShader.SetUniform4fv("textCol", &text.color.r);

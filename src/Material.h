@@ -50,7 +50,7 @@ namespace sf
 	};
 	enum class MaterialDrawMode
 	{
-		Fill, Lines, Points
+		Fill, Lines
 	};
 
 	struct Material

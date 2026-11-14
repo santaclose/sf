@@ -148,7 +148,6 @@ nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::Framebuffer
 		raster.fillMode = nvrhi::RasterFillMode::Solid;
 		break;
 	case MaterialDrawMode::Lines:
-	case MaterialDrawMode::Points: // NVRHI has no point fill mode
 		raster.fillMode = nvrhi::RasterFillMode::Wireframe;
 		break;
 	}

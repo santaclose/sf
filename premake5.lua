@@ -125,7 +125,8 @@ project "sf"
 		"vendor/orangeduck",
 		"vendor/imnodes",
 		"vendor/meshoptimizer/src",
-		"vendor/slughorn"
+		"vendor/slughorn",
+		"vendor/miniaudio"
 	}
 
 	links 
@@ -166,6 +167,8 @@ project "sf"
 		{
 			"SF_PLATFORM_LINUX"
 		}
+		-- miniaudio loads the audio backends at runtime
+		links { "dl", "pthread", "m" }
 
 	filter "configurations:Debug"
 		defines "SF_DEBUG"

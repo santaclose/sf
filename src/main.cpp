@@ -5,6 +5,7 @@
 
 #include <Window.h>
 #include <Input.h>
+#include <Audio.h>
 #include <Game.h>
 #include <Defaults.h>
 
@@ -42,6 +43,7 @@ int main(int argc, char** argv)
 	sf::Game::InitData gameInitData = sf::Game::GetInitData();
 	sf::Window window = sf::Window(gameInitData);
 	sf::ImGuiController::Initialize(window, gameInitData);
+	sf::Audio::Initialize();
 
 	//-------------------//
 	sf::Game::Initialize(argc, argv);
@@ -67,6 +69,8 @@ int main(int argc, char** argv)
 
 		gameTime += deltaTime;
 
+		sf::Audio::Tick(deltaTime);
+
 		sf::ImGuiController::Tick(deltaTime);
 		window.SwapBuffers();
 
@@ -79,6 +83,8 @@ int main(int argc, char** argv)
 	//-------------------//
 	sf::Game::Terminate();
 	//-------------------//
+
+	sf::Audio::Terminate();
 
 	sf::ImGuiController::Terminate();
 	sf::Window::Terminate();

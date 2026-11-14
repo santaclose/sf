@@ -19,3 +19,6 @@
 #include "stb_image_write.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
+
+#define MINIAUDIO_IMPLEMENTATION
+#include <miniaudio.h>

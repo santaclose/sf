@@ -27,6 +27,7 @@ namespace sf {
 
 		bool IsEnabled();
 		void SetEnabled(bool value);
+		inline Scene* GetScene() const { return m_Scene; }
 
 		template<typename T, typename... Args>
 		T& AddComponent(Args&&... args)

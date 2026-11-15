@@ -1,6 +1,9 @@
 #pragma once
 
+#include "Shapes.h"
 #include "ClosestPoint.h"
+
+#include <MeshData.h>
 
 namespace sf::Geometry
 {
@@ -77,8 +80,8 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectSphereSphere(
-		const SphereCollider& sphereA,
-		const SphereCollider& sphereB,
+		const Sphere& sphereA,
+		const Sphere& sphereB,
 		ContactData* out = nullptr)
 	{
 		assert(sphereA.radius >= 0.0f && sphereB.radius >= 0.0f);
@@ -98,8 +101,8 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectSphereCapsule(
-		const SphereCollider& sphere,
-		const CapsuleCollider& capsule,
+		const Sphere& sphere,
+		const Capsule& capsule,
 		ContactData* out = nullptr)
 	{
 		assert(sphere.radius >= 0.0f && capsule.radius >= 0.0f);
@@ -120,7 +123,7 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectSphereTriangle(
-		const SphereCollider& sphere,
+		const Sphere& sphere,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
 		ContactData* out = nullptr)
 	{
@@ -141,8 +144,8 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectCapsuleCapsule(
-		const CapsuleCollider& capsuleA,
-		const CapsuleCollider& capsuleB,
+		const Capsule& capsuleA,
+		const Capsule& capsuleB,
 		ContactData* out = nullptr)
 	{
 		assert(capsuleA.radius >= 0.0f && capsuleB.radius >= 0.0f);
@@ -164,7 +167,7 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectCapsuleTriangle(
-		const CapsuleCollider& capsule,
+		const Capsule& capsule,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
 		ContactData* out = nullptr)
 	{
@@ -187,21 +190,17 @@ namespace sf::Geometry
 	}
 
 	inline bool IntersectSphereMesh(
-		const SphereCollider& sphere,
-		const MeshCollider& meshCollider,
+		const Sphere& sphere,
+		const MeshData& meshData,
 		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
 	{
-		if (!IntersectSphereSphere(meshCollider.GetBoundingSphere(), sphere))
-			return false;
-
 		if (outMax > 0)
 			*outCount = 0;
-		const MeshData* meshData = meshCollider.meshData;
-		for (uint32_t j = 0; j < meshData->indexCount; j += 3)
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 			if (outMax == 0)
 			{
 				if (IntersectSphereTriangle(sphere, *a, *b, *c))
@@ -223,21 +222,17 @@ namespace sf::Geometry
 			return *outCount > 0;
 	}
 	inline bool IntersectCapsuleMesh(
-		const CapsuleCollider& capsule,
-		const MeshCollider& meshCollider,
+		const Capsule& capsule,
+		const MeshData& meshData,
 		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
 	{
-		if (!IntersectSphereCapsule(meshCollider.GetBoundingSphere(), capsule))
-			return false;
-
 		if (outMax > 0)
 			*outCount = 0;
-		const MeshData* meshData = meshCollider.meshData;
-		for (uint32_t j = 0; j < meshData->indexCount; j += 3)
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 			if (outMax == 0)
 			{
 				if (IntersectCapsuleTriangle(capsule, *a, *b, *c))
@@ -361,7 +356,7 @@ namespace sf::Geometry
 		return false;
 	}
 
-	inline bool IntersectAABBAnyBoxSegment(const glm::vec3& boxMin, const glm::vec3& boxMax, const BoxCollider& boxCol)
+	inline bool IntersectAABBAnyBoxSegment(const glm::vec3& boxMin, const glm::vec3& boxMax, const Box& boxCol)
 	{
 		glm::vec3 edges[12][2];
 		edges[0][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
@@ -407,17 +402,17 @@ namespace sf::Geometry
 		return false;
 	}
 
-	inline bool IntersectBoxBox(const BoxCollider& boxA, const BoxCollider& boxB)
+	inline bool IntersectBoxBox(const Box& boxA, const Box& boxB)
 	{
 		// Need to test both cases: AABB vs Box and Box vs AABB because AABB can be completely inside the box
 		// and IntersectAABBAnyBoxSegment will be false
 		glm::quat undoRotationQuatA = glm::conjugate(boxA.orientation);
 		glm::quat undoRotationQuatB = glm::conjugate(boxB.orientation);
-		BoxCollider bRelativeToA;
+		Box bRelativeToA;
 		bRelativeToA.size = boxB.size;
 		bRelativeToA.center = undoRotationQuatA * (boxB.center - boxA.center);
 		bRelativeToA.orientation = undoRotationQuatA * boxB.orientation;
-		BoxCollider aRelativeToB;
+		Box aRelativeToB;
 		aRelativeToB.size = boxA.size;
 		aRelativeToB.center = undoRotationQuatB * (boxA.center - boxB.center);
 		aRelativeToB.orientation = undoRotationQuatB * boxA.orientation;
@@ -437,7 +432,7 @@ namespace sf::Geometry
 			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0C, tri0A);
 	}
 	inline bool IntersectBoxTriangle(
-		const BoxCollider& box,
+		const Box& box,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC)
 	{
 		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
@@ -449,7 +444,7 @@ namespace sf::Geometry
 		glm::vec3 boxMax = box.size * 0.5f;
 		return IntersectAABBTriangle(boxMin, boxMax, localTriA, localTriB, localTriC);
 	}
-	inline bool IntersectSphereBox(const SphereCollider& sphere, const BoxCollider& box)
+	inline bool IntersectSphereBox(const Sphere& sphere, const Box& box)
 	{
 		assert(sphere.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
 		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
@@ -458,7 +453,7 @@ namespace sf::Geometry
 		float dis2 = glm::distance2(localSphereCenter, closestPoint);
 		return dis2 < sphere.radius * sphere.radius;
 	}
-	inline bool IntersectCapsuleBox(const CapsuleCollider& capsule, const BoxCollider& box)
+	inline bool IntersectCapsuleBox(const Capsule& capsule, const Box& box)
 	{
 		assert(capsule.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
 		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
@@ -473,21 +468,17 @@ namespace sf::Geometry
 		ClosestPointsSegmentAABB(localCapsuleA, localCapsuleB, boxMin, boxMax, closestSegmentPoint, closestAABBPoint, segmentIntersectsAABB);
 		return segmentIntersectsAABB || glm::distance2(closestSegmentPoint, closestAABBPoint) <= (capsule.radius * capsule.radius);
 	}
-	inline bool IntersectBoxMesh(const BoxCollider& box, const MeshCollider& meshCollider)
+	inline bool IntersectBoxMesh(const Box& box, const MeshData& meshData)
 	{
-		if (!IntersectSphereBox(meshCollider.GetBoundingSphere(), box))
-			return false;
-
 		uint32_t j;
-		const MeshData* meshData = meshCollider.meshData;
-		for (j = 0; j < meshData->indexCount; j += 3)
+		for (j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 			if (IntersectBoxTriangle(box, *a, *b, *c))
 				break;
 		}
-		return j < meshData->indexCount;
+		return j < meshData.indexCount;
 	}
 }

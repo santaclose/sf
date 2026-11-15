@@ -15,7 +15,7 @@ namespace sf::Renderer::FrustumCulling
 	glm::vec3 farPlanePos, farPlaneNormal;
 }
 
-bool sf::Renderer::FrustumCulling::IsSphereVisible(const SphereCollider& sphere, const glm::vec3& cameraPosition)
+bool sf::Renderer::FrustumCulling::IsSphereVisible(const Sphere& sphere, const glm::vec3& cameraPosition)
 {
 	glm::vec3 leftPoint = Geometry::ClosestPointPointPlane(sphere.center, leftPlaneNormal, cameraPosition);
 	if (glm::dot(leftPlaneNormal, sphere.center - cameraPosition) < 0.0f &&

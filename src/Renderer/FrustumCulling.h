@@ -7,6 +7,6 @@
 
 namespace sf::Renderer::FrustumCulling {
 
-	bool IsSphereVisible(const SphereCollider& sphere, const glm::vec3& cameraPosition);
+	bool IsSphereVisible(const Sphere& sphere, const glm::vec3& cameraPosition);
 	void ComputePlaneNormals(float aspectRatio, const Camera& camera, const Transform& cameraTransform);
 }

@@ -19,10 +19,6 @@
 #include <Components/ParticleSystem.h>
 #include <Components/Camera.h>
 
-#include <Components/SphereCollider.h>
-#include <Components/CapsuleCollider.h>
-#include <Components/BoxCollider.h>
-
 #ifdef SF_USE_OPENGL
 #include <Renderer/GlMaterial.h>
 #endif

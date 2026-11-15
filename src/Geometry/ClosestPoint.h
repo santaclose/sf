@@ -1,9 +1,6 @@
 #pragma once
 
-#include <Components/SphereCollider.h>
-#include <Components/CapsuleCollider.h>
-#include <Components/BoxCollider.h>
-#include <Components/MeshCollider.h>
+#include "Shapes.h"
 
 namespace sf::Geometry
 {
@@ -91,7 +88,7 @@ namespace sf::Geometry
 
 	inline glm::vec3 ClosestPointPointBox(
 		const glm::vec3& point,
-		const BoxCollider& box)
+		const Box& box)
 	{
 		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
 		glm::vec3 localPoint = undoRotationQuat * (point - box.center);

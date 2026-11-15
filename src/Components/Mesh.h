@@ -48,7 +48,7 @@ namespace sf {
 			return GetSourceMeshData()->GetBoundingAABB();
 		}
 
-		inline const SphereCollider& GetBoundingSphere() const
+		inline const Sphere& GetBoundingSphere() const
 		{
 			return GetSourceMeshData()->GetBoundingSphere();
 		}

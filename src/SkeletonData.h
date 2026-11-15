@@ -8,8 +8,6 @@
 #include <Animation.h>
 #include <Components/Transform.h>
 
-#include <Components/SphereCollider.h>
-
 namespace sf
 {
 	struct BoneData

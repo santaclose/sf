@@ -1,6 +1,9 @@
 #pragma once
 
+#include "Shapes.h"
 #include "Common.h"
+
+#include <MeshData.h>
 
 namespace sf::Geometry
 {
@@ -65,7 +68,7 @@ namespace sf::Geometry
 
 	inline bool IntersectRaySphere(
 		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
-		const SphereCollider& sphere,
+		const Sphere& sphere,
 		RayHit* out = nullptr)
 	{
 		// Analytic solution
@@ -152,20 +155,16 @@ namespace sf::Geometry
 
 	inline bool IntersectRayMesh(
 		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
-		const MeshCollider& meshCollider,
+		const MeshData& meshData,
 		RayHit* out = nullptr)
 	{
-		if (!IntersectRaySphere(rayOrigin, rayDir, meshCollider.GetBoundingSphere()))
-			return false;
-
 		RayHit rh, prevRh;
 		rh.distance = INFINITY;
-		const MeshData* meshData = meshCollider.meshData;
-		for (uint32_t j = 0; j < meshData->indexCount; j += 3)
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 			prevRh = rh;
 			if (IntersectRayTriangle(rayOrigin, rayDir, *a, *b, *c, &rh))
 			{
@@ -181,7 +180,7 @@ namespace sf::Geometry
 	}
 
 	inline bool MovingSphereTriangle(
-		const SphereCollider& sphere, const glm::vec3& disp,
+		const Sphere& sphere, const glm::vec3& disp,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
 		RayHit* out = nullptr)
 	{
@@ -219,26 +218,18 @@ namespace sf::Geometry
 	}
 
 	inline bool MovingSphereMesh(
-		const SphereCollider& sphere, const glm::vec3& disp,
-		const MeshCollider& meshCollider,
+		const Sphere& sphere, const glm::vec3& disp,
+		const MeshData& meshData,
 		RayHit* out = nullptr)
 	{
 		assert(out != nullptr);
-		CapsuleCollider capsule;
-		capsule.centerA = sphere.center;
-		capsule.centerB = sphere.center + disp;
-		capsule.radius = sphere.radius;
-		if (!IntersectSphereCapsule(meshCollider.GetBoundingSphere(), capsule))
-			return false;
-
 		RayHit frh, rh;
 		frh.distance = INFINITY;
-		const MeshData* meshData = meshCollider.meshData;
-		for (uint32_t j = 0; j < meshData->indexCount; j += 3)
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 
 			if (MovingSphereTriangle(sphere, disp, *a, *b, *c, &rh) && rh.distance < frh.distance)
 				frh = rh;
@@ -253,7 +244,7 @@ namespace sf::Geometry
 	}
 
 	inline bool MovingCapsuleTriangle(
-		const CapsuleCollider& capsule, const glm::vec3& disp,
+		const Capsule& capsule, const glm::vec3& disp,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
 		RayHit* out = nullptr)
 	{
@@ -262,7 +253,7 @@ namespace sf::Geometry
 			return false;
 
 		/* Make sure capsule A -> B goes with disp, so we don't have to check the other extruded triangle cap */
-		CapsuleCollider orientedCapsule;
+		Capsule orientedCapsule;
 		if (glm::dot(disp, capsule.centerB - capsule.centerA) < 0.0f)
 		{
 			orientedCapsule.centerA = capsule.centerB;
@@ -278,7 +269,7 @@ namespace sf::Geometry
 		glm::vec3 triBmoved = triB + capsuleDisp;
 		glm::vec3 triCmoved = triC + capsuleDisp;
 
-		SphereCollider sphere;
+		Sphere sphere;
 		sphere.center = orientedCapsule.centerB;
 		sphere.radius = orientedCapsule.radius;
 
@@ -339,26 +330,18 @@ namespace sf::Geometry
 	}
 
 	inline bool MovingCapsuleMesh(
-		const CapsuleCollider& capsule, const glm::vec3& disp,
-		const MeshCollider& meshCollider,
+		const Capsule& capsule, const glm::vec3& disp,
+		const MeshData& meshData,
 		RayHit* out = nullptr)
 	{
 		assert(out != nullptr);
-		CapsuleCollider boundingCapsule;
-		boundingCapsule.centerA = (capsule.centerA + capsule.centerB) / 2.0f;
-		boundingCapsule.centerB = boundingCapsule.centerA + disp;
-		boundingCapsule.radius = capsule.radius * 2 + glm::distance(capsule.centerA, capsule.centerB);
-		if (!IntersectSphereCapsule(meshCollider.GetBoundingSphere(), boundingCapsule))
-			return false;
-
 		RayHit frh, rh;
 		frh.distance = INFINITY;
-		const MeshData* meshData = meshCollider.meshData;
-		for (uint32_t j = 0; j < meshData->indexCount; j += 3)
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
-			const glm::vec3* a = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 0]);
-			const glm::vec3* b = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 1]);
-			const glm::vec3* c = meshData->ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData->indexBuffer[j + 2]);
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
+			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
 
 			if (MovingCapsuleTriangle(capsule, disp, *a, *b, *c, &rh) && rh.distance < frh.distance)
 				frh = rh;

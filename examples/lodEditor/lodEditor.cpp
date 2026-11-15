@@ -216,7 +216,7 @@ namespace sf
 		Transform& modelTransform = modelEntity.GetComponent<Transform>();
 		Transform& cameraTransform = modelViewer.cameraObject.GetComponent<Transform>();
 
-		SphereCollider worldSpaceBoundingSphere;// = lodGroup.sourceMesh->boundingSphere.ApplyTransform(modelTransform);
+		Sphere worldSpaceBoundingSphere;
 		if (modelSkeleton != nullptr)
 			worldSpaceBoundingSphere = modelEntity.GetComponent<SkinnedMesh>().GetBoundingSphere().ApplyTransform(modelEntity.GetComponent<Transform>());
 		else

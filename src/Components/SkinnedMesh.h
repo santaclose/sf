@@ -6,8 +6,7 @@
 #include <vector>
 #include <unordered_map>
 
-#include <Components/SphereCollider.h>
-#include <Geometry/AABB.h>
+#include <Geometry/Shapes.h>
 
 namespace sf {
 
@@ -20,7 +19,7 @@ namespace sf {
 		bool usesLodGroup;
 
 		AABB boundingAABB;
-		SphereCollider boundingSphere;
+		Sphere boundingSphere;
 
 		inline SkinnedMesh(const LODGroup* lodGroup, const SkeletonData* skeletonData, const Material* material = nullptr)
 		{
@@ -60,7 +59,7 @@ namespace sf {
 			return boundingAABB;
 		}
 
-		const SphereCollider& GetBoundingSphere() const
+		const Sphere& GetBoundingSphere() const
 		{
 			return boundingSphere;
 		}

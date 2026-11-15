@@ -25,7 +25,7 @@
 #include <Components/Mesh.h>
 #include <Components/Camera.h>
 #include <Components/Transform.h>
-#include <Components/MeshCollider.h>
+#include <Components/Collider.h>
 
 #include "../Terrain.hpp"
 
@@ -201,9 +201,8 @@ namespace sf
 
 		float CharacterStepCastShanyung(Entity charEntity)
 		{
-			CapsuleCollider& cc = charEntity.GetComponent<CapsuleCollider>();
 			Transform& test_t = charEntity.GetComponent<Transform>();
-			CapsuleCollider cc_world = EntityIntersect::WorldSpace<CapsuleCollider>(charEntity);
+			Capsule cc_world = charEntity.GetComponent<Collider>().data.capsule.ApplyTransform(test_t);
 
 			bool hitMesh = false;
 			int hitMeshIndex;
@@ -255,7 +254,7 @@ namespace sf
 					break;
 				}
 			}
-			SphereCollider sc_world = EntityIntersect::WorldSpace<SphereCollider>(charEntity);
+			Sphere sc_world = charEntity.GetComponent<Collider>().data.sphere.ApplyTransform(charEntity.GetComponent<Transform>());
 			glm::vec3 sphereBottom = sc_world.center - glm::vec3(0.0f, sc_world.radius, 0.0f);
 			float terrainY;
 			terrain.Sample(sphereBottom, terrainY);
@@ -351,8 +350,10 @@ namespace sf
 		cameraObject = scene.CreateEntity();
 
 		gimbal.AddComponent<Transform>();
-		SphereCollider& c_sc = gimbal.AddComponent<SphereCollider>();
-		c_sc.radius = 0.15;
+		Collider& c_col = gimbal.AddComponent<Collider>();
+		c_col.mode = CollisionMode::Sphere;
+		c_col.data.sphere = Sphere();
+		c_col.data.sphere.radius = 0.15;
 
 		Camera& cam = cameraObject.AddComponent<Camera>();
 		cameraObject.AddComponent<Transform>();
@@ -413,7 +414,10 @@ namespace sf
 				houses.emplace_back();
 				houses.back().type = buildingToUseIndex;
 				houses.back().entity = scene.CreateEntity();
-				float houseBoundingSphereRadius = houses.back().entity.AddComponent<MeshCollider>(buildingColMesh).GetBoundingSphere().radius;
+				Collider& houseCollider = houses.back().entity.AddComponent<Collider>();
+				houseCollider.mode = CollisionMode::Mesh;
+				houseCollider.data.meshData = buildingColMesh;
+				float houseBoundingSphereRadius = buildingColMesh->GetBoundingSphere().radius;
 
 				glm::vec2 area;
 				uint32_t numStepsX;
@@ -453,7 +457,7 @@ namespace sf
 					glm::vec3 sample = glm::vec3(areaCenter.x, 0.0f, areaCenter.y) + glm::vec3(right.x, 0.0f, right.y) + glm::vec3(forward.x, 0.0f, forward.y);
 					for (int i = 0; i < houses.size() - 1; i++) // -1 because we added one to check the bounding sphere
 					{
-						SphereCollider houseSphere = houses[i].entity.GetComponent<MeshCollider>().GetBoundingSphere().ApplyTransform(houses[i].entity.GetComponent<Transform>());
+						Sphere houseSphere = houses[i].entity.GetComponent<Collider>().data.meshData->GetBoundingSphere().ApplyTransform(houses[i].entity.GetComponent<Transform>());
 						if (glm::distance2(glm::vec2(sample.x, sample.z), glm::vec2(houseSphere.center.x, houseSphere.center.z)) < houseSphere.radius * houseSphere.radius)
 						{
 							areaIsAvailable = false;
@@ -486,7 +490,9 @@ namespace sf
 					for (int i = 0; i < numberOfBuildings -1; i++)
 					{
 						houses[houses.size() - 1 - i].entity = scene.CreateEntity();
-						houses[houses.size() - 1 - i].entity.AddComponent<MeshCollider>(buildingColMesh);
+						Collider& groupHouseCollider = houses[houses.size() - 1 - i].entity.AddComponent<Collider>();
+						groupHouseCollider.mode = CollisionMode::Mesh;
+						groupHouseCollider.data.meshData = buildingColMesh;
 						houses[houses.size() - 1 - i].type = buildingToUseIndex;
 					}
 					glm::vec2 right = glm::rotate(glm::vec2(1.0f, 0.0f), areaRotation);
@@ -525,7 +531,9 @@ namespace sf
 							ho_m.uniformOverrides[0]["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
 							ho_m.uniformOverrides[0]["aoSamplerModelPosition"].p = &t.position;
 							ho_m.uniformOverrides[0]["aoSamplerModelRotation"].p = &t.rotation;
-							houseObjects.back().AddComponent<MeshCollider>(hom::GetLodsByType(marker.name)->sourceMesh);
+							Collider& ho_col = houseObjects.back().AddComponent<Collider>();
+							ho_col.mode = CollisionMode::Mesh;
+							ho_col.data.meshData = hom::GetLodsByType(marker.name)->sourceMesh;
 						}
 					}
 				}
@@ -542,7 +550,9 @@ namespace sf
 				assert(m.uniformOverrides.size() == 2);
 				m.uniformOverrides[0]["color"].p = &treeBranchColor;
 				m.uniformOverrides[1]["color"].p = &treeLeavesColor;
-				trees.back().AddComponent<MeshCollider>(treeLodGroup->GetMeshDataForLOD(0));
+				Collider& treeCollider = trees.back().AddComponent<Collider>();
+				treeCollider.mode = CollisionMode::MeshBoundingSphere;
+				treeCollider.data.meshData = treeLodGroup->GetMeshDataForLOD(0);
 				Transform& t = trees.back().AddComponent<Transform>();
 
 				bool treeIsInAvailablePlace;
@@ -574,11 +584,11 @@ namespace sf
 					}
 				}
 				while (!treeIsInAvailablePlace);
-				trees.back().RemoveComponent<MeshCollider>();
-				CapsuleCollider& cc = trees.back().AddComponent<CapsuleCollider>();
-				cc.centerA = glm::vec3(0.0f, 0.0f, 0.0f);
-				cc.centerB = glm::vec3(0.0f, 2.0f, 0.0f);
-				cc.radius = 0.2f * t.scale;
+				treeCollider.mode = CollisionMode::Capsule;
+				treeCollider.data.capsule = Capsule();
+				treeCollider.data.capsule.centerA = glm::vec3(0.0f, 0.0f, 0.0f);
+				treeCollider.data.capsule.centerB = glm::vec3(0.0f, 2.0f, 0.0f);
+				treeCollider.data.capsule.radius = 0.2f * t.scale;
 			}
 		}
 
@@ -609,7 +619,10 @@ namespace sf
 			sm.uniformOverrides[0]["useColorSampler"].u32 = 1;
 			sm.uniformOverrides[0]["colorSampler"].p = &eyeColorBitmap;
 
-			CapsuleCollider& e_cc = shanyung.AddComponent<CapsuleCollider>();
+			Collider& e_col = shanyung.AddComponent<Collider>();
+			e_col.mode = CollisionMode::Capsule;
+			e_col.data.capsule = Capsule();
+			Capsule& e_cc = e_col.data.capsule;
 			e_cc.radius = 0.3;
 			e_cc.centerA = glm::vec3(0.0f, 0.7f, 0.0f);
 			e_cc.centerB = glm::vec3(0.0f, 1.2f, 0.0f);
@@ -690,7 +703,10 @@ namespace sf
 
 			foxCol = scene.CreateEntity();
 			foxCol.AddComponent<Transform>();
-			SphereCollider& col_sc = foxCol.AddComponent<SphereCollider>();
+			Collider& foxCollider = foxCol.AddComponent<Collider>();
+			foxCollider.mode = CollisionMode::Sphere;
+			foxCollider.data.sphere = Sphere();
+			Sphere& col_sc = foxCollider.data.sphere;
 			col_sc.radius = 0.3;
 			col_sc.center = glm::vec3(0.0f, 0.6f, 0.0f);
 			foxSphereSeparation = col_sc.center.y - col_sc.radius;

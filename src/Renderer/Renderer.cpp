@@ -11,7 +11,7 @@
 #include <glad/glad.h>
 
 #include <Components/Camera.h>
-#include <Components/MeshCollider.h>
+#include <Components/Collider.h>
 
 #include <Material.h>
 #include <Defaults.h>
@@ -500,7 +500,7 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 		return;
 	}
 
-	const SphereCollider boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
+	const Sphere boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
 	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
 		return;
 	if (debugConfig.meshBoundingSpheres)
@@ -558,7 +558,7 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	const MeshData* sourceMeshData = mesh.GetSourceMeshData();
 	assert(sourceMeshData != nullptr && mesh.skeletonData != nullptr);
 
-	const SphereCollider boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
+	const Sphere boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
 	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
 		return;
 	if (debugConfig.skinnedMeshBoundingSpheres)
@@ -919,33 +919,12 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 			}
 			if (debugConfig.colliders)
 			{
-				auto sphereColliderRenderView = scene->GetRegistry().view<Base, SphereCollider, Transform>();
-				for (auto entity : sphereColliderRenderView)
+				auto colliderView = scene->GetRegistry().view<Base, Collider, Transform>();
+				for (auto entity : colliderView)
 				{
-					auto [base, sc, transform] = sphereColliderRenderView.get<Base, SphereCollider, Transform>(entity);
+					auto [base, collider, transform] = colliderView.get<Base, Collider, Transform>(entity);
 					if (base.isEntityEnabled)
-						Debug::AddSphereCollider(sc, transform);
-				}
-				auto capsuleColliderRenderView = scene->GetRegistry().view<Base, CapsuleCollider, Transform>();
-				for (auto entity : capsuleColliderRenderView)
-				{
-					auto [base, cc, transform] = capsuleColliderRenderView.get<Base, CapsuleCollider, Transform>(entity);
-					if (base.isEntityEnabled)
-						Debug::AddCapsuleCollider(cc, transform);
-				}
-				auto boxColliderRenderView = scene->GetRegistry().view<Base, BoxCollider, Transform>();
-				for (auto entity : boxColliderRenderView)
-				{
-					auto [base, bc, transform] = boxColliderRenderView.get<Base, BoxCollider, Transform>(entity);
-					if (base.isEntityEnabled)
-						Debug::AddBoxCollider(bc, transform);
-				}
-				auto meshColliderRenderView = scene->GetRegistry().view<Base, MeshCollider, Transform>();
-				for (auto entity : meshColliderRenderView)
-				{
-					auto [base, mc, transform] = meshColliderRenderView.get<Base, MeshCollider, Transform>(entity);
-					if (base.isEntityEnabled)
-						Debug::AddMeshCollider(mc, transform);
+						Debug::AddCollider(collider, transform);
 				}
 			}
 

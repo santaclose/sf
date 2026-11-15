@@ -116,7 +116,7 @@ namespace sf
 			}
 			SkinnedMesh& objectMesh = galleryObjects.back().AddComponent<SkinnedMesh>(&(meshes[0]), &(skeletons[0]), &meshMaterial);
 			for (int i = 0; i < skeletons[0].m_animations.size(); i++)
-				skeletons[0].AddNodeSingle(i);
+				skeletons[0].AddNodeSingle(skeletons[0].m_animations[i].name);
 			skeletons[0].SetAnimate(true);
 		}
 		{
@@ -137,7 +137,7 @@ namespace sf
 			}
 			SkinnedMesh& objectMesh = galleryObjects.back().AddComponent<SkinnedMesh>(&(meshes[1]), &(skeletons[1]), &meshMaterial);
 			for (int i = 0; i < skeletons[1].m_animations.size(); i++)
-				skeletons[1].AddNodeSingle(i);
+				skeletons[1].AddNodeSingle(skeletons[1].m_animations[i].name);
 			skeletons[1].SetAnimate(true);
 		}
 

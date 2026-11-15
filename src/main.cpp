@@ -1,25 +1,10 @@
 #include <glm/glm.hpp>
 #include <filesystem>
-#include <iostream>
-#include <vector>
 
 #include <Window.h>
 #include <Input.h>
 #include <Audio.h>
 #include <Game.h>
-#include <Defaults.h>
-
-#include <Components/Base.h>
-#include <Components/Camera.h>
-#include <Components/Transform.h>
-#include <Components/Mesh.h>
-#include <Components/SkinnedMesh.h>
-#include <Components/ScreenCoordinates.h>
-#include <Components/BitmapImage.h>
-#include <Components/BezierImage.h>
-#include <Components/SphereCollider.h>
-#include <Components/CapsuleCollider.h>
-#include <Components/BoxCollider.h>
 
 #include <ImGuiController.h>
 
@@ -37,7 +22,7 @@ int main(int argc, char** argv)
 	if (!std::filesystem::is_directory("assets"))
 	{
 		std::filesystem::current_path("../../../");
-		std::cout << "Adjusting working directory\n";
+		printf("Adjusting working directory\n");
 	}
 
 	sf::Game::InitData gameInitData = sf::Game::GetInitData();

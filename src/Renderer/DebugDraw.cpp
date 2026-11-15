@@ -30,48 +30,62 @@ void sf::Renderer::Debug::AddLine(const glm::vec3& a, const glm::vec3& b, const 
 	lineVector[lineVector.size() - 1] = { b, color };
 }
 
-void sf::Renderer::Debug::AddSphereCollider(const SphereCollider& sphereCollider, const Transform& transform, const glm::vec3* color)
+void sf::Renderer::Debug::AddCollider(const Collider& collider, const Transform& transform, const glm::vec3* color)
 {
 	const glm::vec3& ccolor = color == nullptr ? colliderColor : *color;
-	SphereCollider sc = sphereCollider.ApplyTransform(transform);
-	AddLine(sc.center + glm::vec3(sc.radius, 0.0f, 0.0f), sc.center - glm::vec3(sc.radius, 0.0f, 0.0f), ccolor);
-	AddLine(sc.center + glm::vec3(0.0f, sc.radius, 0.0f), sc.center - glm::vec3(0.0f, sc.radius, 0.0f), ccolor);
-	AddLine(sc.center + glm::vec3(0.0f, 0.0f, sc.radius), sc.center - glm::vec3(0.0f, 0.0f, sc.radius), ccolor);
+	switch (collider.mode)
+	{
+	case CollisionMode::Sphere:
+		AddSphere(collider.data.sphere.ApplyTransform(transform), ccolor);
+		break;
+	case CollisionMode::Capsule:
+		AddCapsule(collider.data.capsule.ApplyTransform(transform), ccolor);
+		break;
+	case CollisionMode::Box:
+		AddBox(collider.data.box.ApplyTransform(transform), ccolor);
+		break;
+	case CollisionMode::Mesh:
+	case CollisionMode::MeshBoundingAABB:
+		AddBox(collider.data.meshData->GetBoundingAABB().ApplyTransform(transform), ccolor);
+		break;
+	case CollisionMode::MeshBoundingSphere:
+		AddSphere(collider.data.meshData->GetBoundingSphere().ApplyTransform(transform), ccolor);
+		break;
+	}
 }
-void sf::Renderer::Debug::AddCapsuleCollider(const CapsuleCollider& capsuleCollider, const Transform& transform, const glm::vec3* color)
-{
-	const glm::vec3& ccolor = color == nullptr ? colliderColor : *color;
-	CapsuleCollider cc = capsuleCollider.ApplyTransform(transform);
-	AddLine(cc.centerA + glm::vec3(cc.radius, 0.0f, 0.0f), cc.centerA - glm::vec3(cc.radius, 0.0f, 0.0f), ccolor);
-	AddLine(cc.centerA + glm::vec3(0.0f, cc.radius, 0.0f), cc.centerA - glm::vec3(0.0f, cc.radius, 0.0f), ccolor);
-	AddLine(cc.centerA + glm::vec3(0.0f, 0.0f, cc.radius), cc.centerA - glm::vec3(0.0f, 0.0f, cc.radius), ccolor);
-	AddLine(cc.centerB + glm::vec3(cc.radius, 0.0f, 0.0f), cc.centerB - glm::vec3(cc.radius, 0.0f, 0.0f), ccolor);
-	AddLine(cc.centerB + glm::vec3(0.0f, cc.radius, 0.0f), cc.centerB - glm::vec3(0.0f, cc.radius, 0.0f), ccolor);
-	AddLine(cc.centerB + glm::vec3(0.0f, 0.0f, cc.radius), cc.centerB - glm::vec3(0.0f, 0.0f, cc.radius), ccolor);
-	AddLine(cc.centerA, cc.centerB, ccolor);
-}
-void sf::Renderer::Debug::AddBoxCollider(const BoxCollider& boxCollider, const Transform& transform, const glm::vec3* color)
-{
-	const glm::vec3& ccolor = color == nullptr ? colliderColor : *color;
-	BoxCollider bc = boxCollider.ApplyTransform(transform);
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
 
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
-
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(-bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, +bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, +bc.size.z * 0.5f), ccolor);
-	AddLine(bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, -bc.size.y * 0.5f, -bc.size.z * 0.5f), bc.center + bc.orientation * glm::vec3(+bc.size.x * 0.5f, +bc.size.y * 0.5f, -bc.size.z * 0.5f), ccolor);
-}
-void sf::Renderer::Debug::AddMeshCollider(const MeshCollider& meshCollider, const Transform& transform, const glm::vec3* color)
+void sf::Renderer::Debug::AddSphere(const Sphere& sphere, const glm::vec3& color)
 {
-	AddSphereCollider(meshCollider.GetBoundingSphere(), transform, color);
+	AddLine(sphere.center + glm::vec3(sphere.radius, 0.0f, 0.0f), sphere.center - glm::vec3(sphere.radius, 0.0f, 0.0f), color);
+	AddLine(sphere.center + glm::vec3(0.0f, sphere.radius, 0.0f), sphere.center - glm::vec3(0.0f, sphere.radius, 0.0f), color);
+	AddLine(sphere.center + glm::vec3(0.0f, 0.0f, sphere.radius), sphere.center - glm::vec3(0.0f, 0.0f, sphere.radius), color);
+}
+void sf::Renderer::Debug::AddCapsule(const Capsule& capsule, const glm::vec3& color)
+{
+	AddLine(capsule.centerA + glm::vec3(capsule.radius, 0.0f, 0.0f), capsule.centerA - glm::vec3(capsule.radius, 0.0f, 0.0f), color);
+	AddLine(capsule.centerA + glm::vec3(0.0f, capsule.radius, 0.0f), capsule.centerA - glm::vec3(0.0f, capsule.radius, 0.0f), color);
+	AddLine(capsule.centerA + glm::vec3(0.0f, 0.0f, capsule.radius), capsule.centerA - glm::vec3(0.0f, 0.0f, capsule.radius), color);
+	AddLine(capsule.centerB + glm::vec3(capsule.radius, 0.0f, 0.0f), capsule.centerB - glm::vec3(capsule.radius, 0.0f, 0.0f), color);
+	AddLine(capsule.centerB + glm::vec3(0.0f, capsule.radius, 0.0f), capsule.centerB - glm::vec3(0.0f, capsule.radius, 0.0f), color);
+	AddLine(capsule.centerB + glm::vec3(0.0f, 0.0f, capsule.radius), capsule.centerB - glm::vec3(0.0f, 0.0f, capsule.radius), color);
+	AddLine(capsule.centerA, capsule.centerB, color);
+}
+void sf::Renderer::Debug::AddBox(const Box& box, const glm::vec3& color)
+{
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), color);
+
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), color);
+
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
+	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), color);
 }
 
 void sf::Renderer::Debug::AddSkeleton(const SkinnedMesh& mesh, const Transform& transform)
@@ -105,16 +119,16 @@ void sf::Renderer::Debug::AddSkeletonModelSpace(const SkinnedMesh& mesh, const T
 	}
 }
 
-void sf::Renderer::Debug::AddMeshBoundingSphere(const SphereCollider& sphereCollider)
+void sf::Renderer::Debug::AddMeshBoundingSphere(const Sphere& sphere)
 {
-	const SphereCollider& sc = sphereCollider;
+	const Sphere& sc = sphere;
 	AddLine(sc.center + glm::vec3(sc.radius, 0.0f, 0.0f), sc.center - glm::vec3(sc.radius, 0.0f, 0.0f), meshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, sc.radius, 0.0f), sc.center - glm::vec3(0.0f, sc.radius, 0.0f), meshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, 0.0f, sc.radius), sc.center - glm::vec3(0.0f, 0.0f, sc.radius), meshSphereColor);
 }
-void sf::Renderer::Debug::AddSkinnedMeshBoundingSphere(const SphereCollider& sphereCollider)
+void sf::Renderer::Debug::AddSkinnedMeshBoundingSphere(const Sphere& sphere)
 {
-	const SphereCollider& sc = sphereCollider;
+	const Sphere& sc = sphere;
 	AddLine(sc.center + glm::vec3(sc.radius, 0.0f, 0.0f), sc.center - glm::vec3(sc.radius, 0.0f, 0.0f), skinnedMeshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, sc.radius, 0.0f), sc.center - glm::vec3(0.0f, sc.radius, 0.0f), skinnedMeshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, 0.0f, sc.radius), sc.center - glm::vec3(0.0f, 0.0f, sc.radius), skinnedMeshSphereColor);

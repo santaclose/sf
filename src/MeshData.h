@@ -5,8 +5,7 @@
 #include <limits>
 #include <BufferLayout.h>
 
-#include <Components/SphereCollider.h>
-#include <Geometry/AABB.h>
+#include <Geometry/Shapes.h>
 
 namespace sf {
 
@@ -24,7 +23,7 @@ namespace sf {
 		bool usesExternalVertexBuffer = false;
 
 		AABB boundingAABB;
-		SphereCollider boundingSphere;
+		Sphere boundingSphere;
 
 		MeshData() = default;
 		void Create(
@@ -74,7 +73,7 @@ namespace sf {
 
 		void ComputeBoundingGeometry();
 		inline const AABB& GetBoundingAABB() const { return boundingAABB; }
-		inline const SphereCollider& GetBoundingSphere() const { return boundingSphere; }
+		inline const Sphere& GetBoundingSphere() const { return boundingSphere; }
 
 		bool SaveToFile(const char* targetFile);
 		bool LoadFromFile(const char* targetFile);

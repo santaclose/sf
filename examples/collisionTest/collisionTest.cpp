@@ -5,10 +5,7 @@
 #include <Components/Mesh.h>
 #include <Components/Camera.h>
 #include <Components/Transform.h>
-#include <Components/SphereCollider.h>
-#include <Components/CapsuleCollider.h>
-#include <Components/BoxCollider.h>
-#include <Components/MeshCollider.h>
+#include <Components/Collider.h>
 
 #include <Game.h>
 #include <MeshData.h>
@@ -23,9 +20,25 @@
 
 #define MAX_TEST_COUNT 360
 
-#define DRAW_SPHERE(sphere, color) Renderer::Debug::AddSphereCollider(sphere.GetComponent<SphereCollider>(), sphere.GetComponent<Transform>(), &color)
-#define DRAW_CAPSULE(capsule, color) Renderer::Debug::AddCapsuleCollider(capsule.GetComponent<CapsuleCollider>(), capsule.GetComponent<Transform>(), &color)
-#define DRAW_BOX(box, color) Renderer::Debug::AddBoxCollider(box.GetComponent<BoxCollider>(), box.GetComponent<Transform>(), &color)
+#define DRAW_SPHERE(sphere, color) Renderer::Debug::AddCollider(sphere.GetComponent<Collider>(), sphere.GetComponent<Transform>(), &color)
+#define DRAW_CAPSULE(capsule, color) Renderer::Debug::AddCollider(capsule.GetComponent<Collider>(), capsule.GetComponent<Transform>(), &color)
+#define DRAW_BOX(box, color) Renderer::Debug::AddCollider(box.GetComponent<Collider>(), box.GetComponent<Transform>(), &color)
+
+namespace sf
+{
+	inline Sphere WorldSpaceSphere(Entity entity)
+	{
+		return entity.GetComponent<Collider>().data.sphere.ApplyTransform(entity.GetComponent<Transform>());
+	}
+	inline Capsule WorldSpaceCapsule(Entity entity)
+	{
+		return entity.GetComponent<Collider>().data.capsule.ApplyTransform(entity.GetComponent<Transform>());
+	}
+	inline Box WorldSpaceBox(Entity entity)
+	{
+		return entity.GetComponent<Collider>().data.box.ApplyTransform(entity.GetComponent<Transform>());
+	}
+}
 
 namespace sf
 {
@@ -107,9 +120,9 @@ namespace sf
 				}
 				case TestCase::PointBoxClosestPoint:
 				{
-					boxes[0].GetComponent<BoxCollider>().center = glm::vec3(0.0f, 0.0f, 0.0f);
-					boxes[0].GetComponent<BoxCollider>().orientation = Random::Rotation();
-					boxes[0].GetComponent<BoxCollider>().size = glm::vec3(
+					boxes[0].GetComponent<Collider>().data.box.center = glm::vec3(0.0f, 0.0f, 0.0f);
+					boxes[0].GetComponent<Collider>().data.box.orientation = Random::Rotation();
+					boxes[0].GetComponent<Collider>().data.box.size = glm::vec3(
 						Random::Float() * 1.5f + 0.5f,
 						Random::Float() * 1.5f + 0.5f,
 						Random::Float() * 1.5f + 0.5f);
@@ -188,16 +201,16 @@ namespace sf
 				}
 				case TestCase::SphereSphereIntersection:
 				{
-					spheres[0].GetComponent<SphereCollider>().radius = 1.0f;
-					spheres[0].GetComponent<SphereCollider>().center = { 0.0f, 0.0f, 0.0f };
+					spheres[0].GetComponent<Collider>().data.sphere.radius = 1.0f;
+					spheres[0].GetComponent<Collider>().data.sphere.center = { 0.0f, 0.0f, 0.0f };
 					spheres[0].GetComponent<Transform>().position = { 0.0f, 0.0f, 0.0f };
 					spheres[0].GetComponent<Transform>().scale = 1.0f;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						spheres[i + 1].GetComponent<Transform>().position = Random::UnitVec3();
 						spheres[i + 1].GetComponent<Transform>().scale = Random::Float() * 0.2f + 0.05f;
-						spheres[i + 1].GetComponent<SphereCollider>().radius = Random::Float() * 0.2f + 0.05f;
-						spheres[i + 1].GetComponent<SphereCollider>().center = Random::UnitVec3() * 0.3f;
+						spheres[i + 1].GetComponent<Collider>().data.sphere.radius = Random::Float() * 0.2f + 0.05f;
+						spheres[i + 1].GetComponent<Collider>().data.sphere.center = Random::UnitVec3() * 0.3f;
 					}
 					break;
 				}
@@ -212,13 +225,13 @@ namespace sf
 					glm::vec3 centerA = lineRotation * glm::vec3(0.0f, +lineLength * 0.5f, 0.0f);
 					glm::vec3 centerB = lineRotation * glm::vec3(0.0f, -lineLength * 0.5f, 0.0f);
 					float radius = Random::Float() * 0.5 + 0.1f;
-					capsules[0].GetComponent<CapsuleCollider>().centerA = centerA;
-					capsules[0].GetComponent<CapsuleCollider>().centerB = centerB;
-					capsules[0].GetComponent<CapsuleCollider>().radius = radius;
+					capsules[0].GetComponent<Collider>().data.capsule.centerA = centerA;
+					capsules[0].GetComponent<Collider>().data.capsule.centerB = centerB;
+					capsules[0].GetComponent<Collider>().data.capsule.radius = radius;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
-						spheres[i].GetComponent<SphereCollider>().radius = Random::Float() * 0.1f + 0.1f;
-						spheres[i].GetComponent<SphereCollider>().center = glm::mix(centerA, centerB, Random::Float()) + Random::UnitVec3() * radius + Random::UnitVec3() * 0.5f;
+						spheres[i].GetComponent<Collider>().data.sphere.radius = Random::Float() * 0.1f + 0.1f;
+						spheres[i].GetComponent<Collider>().data.sphere.center = glm::mix(centerA, centerB, Random::Float()) + Random::UnitVec3() * radius + Random::UnitVec3() * 0.5f;
 					}
 					break;
 				}
@@ -234,9 +247,9 @@ namespace sf
 					boxes[0].GetComponent<Transform>().position = { 0.0f, 0.0f, 0.0f };
 					boxes[0].GetComponent<Transform>().rotation = transformRot;
 					boxes[0].GetComponent<Transform>().scale = 1.0f;
-					boxes[0].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-					boxes[0].GetComponent<BoxCollider>().orientation = colliderRot;
-					boxes[0].GetComponent<BoxCollider>().size = finalSize;
+					boxes[0].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+					boxes[0].GetComponent<Collider>().data.box.orientation = colliderRot;
+					boxes[0].GetComponent<Collider>().data.box.size = finalSize;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						int faceAxis = Random::Int(3);
@@ -247,8 +260,8 @@ namespace sf
 							faceAxis == 2 ? (faceWhich == 0 ? -finalSize.z * 0.5f : finalSize.z * 0.5f) : (Random::Float() - 0.5f) * finalSize.z };
 						spheres[i].GetComponent<Transform>().position = finalRot * localPos + Random::UnitVec3() * 0.3f;
 						spheres[i].GetComponent<Transform>().scale = 1.0f;
-						spheres[i].GetComponent<SphereCollider>().center = { 0.0f, 0.0f, 0.0f };
-						spheres[i].GetComponent<SphereCollider>().radius = glm::mix(0.01f, 0.15f, Random::Float());
+						spheres[i].GetComponent<Collider>().data.sphere.center = { 0.0f, 0.0f, 0.0f };
+						spheres[i].GetComponent<Collider>().data.sphere.radius = glm::mix(0.01f, 0.15f, Random::Float());
 					}
 					break;
 				}
@@ -259,16 +272,16 @@ namespace sf
 					glm::vec3 a = lineRotation * glm::vec3(0.0f, +lineLength * 0.5f, 0.0f);
 					glm::vec3 b = lineRotation * glm::vec3(0.0f, -lineLength * 0.5f, 0.0f);
 					float radius = Random::Float() + 0.5f;
-					capsules[0].GetComponent<CapsuleCollider>().centerA = a;
-					capsules[0].GetComponent<CapsuleCollider>().centerB = b;
-					capsules[0].GetComponent<CapsuleCollider>().radius = radius;
+					capsules[0].GetComponent<Collider>().data.capsule.centerA = a;
+					capsules[0].GetComponent<Collider>().data.capsule.centerB = b;
+					capsules[0].GetComponent<Collider>().data.capsule.radius = radius;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						float randomValue = Random::Float();
 						glm::vec3 randomVec = Random::UnitVec3() * (radius + 0.3f);
-						capsules[i + 1].GetComponent<CapsuleCollider>().radius = Random::Float() * 0.1f + 0.1f;
-						capsules[i + 1].GetComponent<CapsuleCollider>().centerA = glm::mix(a, b, randomValue) + randomVec + Random::UnitVec3() * 0.3f;
-						capsules[i + 1].GetComponent<CapsuleCollider>().centerB = glm::mix(a, b, randomValue) + randomVec + Random::UnitVec3() * 0.3f;
+						capsules[i + 1].GetComponent<Collider>().data.capsule.radius = Random::Float() * 0.1f + 0.1f;
+						capsules[i + 1].GetComponent<Collider>().data.capsule.centerA = glm::mix(a, b, randomValue) + randomVec + Random::UnitVec3() * 0.3f;
+						capsules[i + 1].GetComponent<Collider>().data.capsule.centerB = glm::mix(a, b, randomValue) + randomVec + Random::UnitVec3() * 0.3f;
 					}
 					break;
 				}
@@ -284,9 +297,9 @@ namespace sf
 					boxes[0].GetComponent<Transform>().position = { 0.0f, 0.0f, 0.0f };
 					boxes[0].GetComponent<Transform>().rotation = transformRot;
 					boxes[0].GetComponent<Transform>().scale = 1.0f;
-					boxes[0].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-					boxes[0].GetComponent<BoxCollider>().orientation = colliderRot;
-					boxes[0].GetComponent<BoxCollider>().size = finalSize;
+					boxes[0].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+					boxes[0].GetComponent<Collider>().data.box.orientation = colliderRot;
+					boxes[0].GetComponent<Collider>().data.box.size = finalSize;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						int faceAxis = Random::Int(3);
@@ -299,9 +312,9 @@ namespace sf
 						capsules[i].GetComponent<Transform>().scale = 1.0f;
 						float capsuleLength = Random::Float() * 0.3f;
 						glm::quat capsuleRot = Random::Rotation();
-						capsules[i].GetComponent<CapsuleCollider>().centerA = capsuleRot * glm::vec3(+capsuleLength / 2.0f, 0.0f, 0.0f);
-						capsules[i].GetComponent<CapsuleCollider>().centerB = capsuleRot * glm::vec3(-capsuleLength / 2.0f, 0.0f, 0.0f);
-						capsules[i].GetComponent<CapsuleCollider>().radius = glm::mix(0.01f, 0.15f, Random::Float());
+						capsules[i].GetComponent<Collider>().data.capsule.centerA = capsuleRot * glm::vec3(+capsuleLength / 2.0f, 0.0f, 0.0f);
+						capsules[i].GetComponent<Collider>().data.capsule.centerB = capsuleRot * glm::vec3(-capsuleLength / 2.0f, 0.0f, 0.0f);
+						capsules[i].GetComponent<Collider>().data.capsule.radius = glm::mix(0.01f, 0.15f, Random::Float());
 					}
 					break;
 				}
@@ -317,9 +330,9 @@ namespace sf
 					boxes[0].GetComponent<Transform>().position = { 0.0f, 0.0f, 0.0f };
 					boxes[0].GetComponent<Transform>().rotation = transformRot;
 					boxes[0].GetComponent<Transform>().scale = 1.0f;
-					boxes[0].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-					boxes[0].GetComponent<BoxCollider>().orientation = colliderRot;
-					boxes[0].GetComponent<BoxCollider>().size = finalSize;
+					boxes[0].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+					boxes[0].GetComponent<Collider>().data.box.orientation = colliderRot;
+					boxes[0].GetComponent<Collider>().data.box.size = finalSize;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						int faceAxis = Random::Int(3);
@@ -331,9 +344,9 @@ namespace sf
 						boxes[i + 1].GetComponent<Transform>().position = finalRot * localPos + Random::UnitVec3() * 0.3f;
 						boxes[i + 1].GetComponent<Transform>().rotation = Random::Rotation();
 						boxes[i + 1].GetComponent<Transform>().scale = 1.0f;
-						boxes[i + 1].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-						boxes[i + 1].GetComponent<BoxCollider>().orientation = Random::Rotation();
-						boxes[i + 1].GetComponent<BoxCollider>().size = glm::vec3(
+						boxes[i + 1].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+						boxes[i + 1].GetComponent<Collider>().data.box.orientation = Random::Rotation();
+						boxes[i + 1].GetComponent<Collider>().data.box.size = glm::vec3(
 							Random::Float() * 0.05f + 0.05f,
 							Random::Float() * 0.05f + 0.05f,
 							Random::Float() * 0.05f + 0.05f);
@@ -352,9 +365,9 @@ namespace sf
 					boxes[0].GetComponent<Transform>().position = { 0.0f, 0.0f, 0.0f };
 					boxes[0].GetComponent<Transform>().rotation = transformRot;
 					boxes[0].GetComponent<Transform>().scale = 1.0f;
-					boxes[0].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-					boxes[0].GetComponent<BoxCollider>().orientation = colliderRot;
-					boxes[0].GetComponent<BoxCollider>().size = finalSize;
+					boxes[0].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+					boxes[0].GetComponent<Collider>().data.box.orientation = colliderRot;
+					boxes[0].GetComponent<Collider>().data.box.size = finalSize;
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						int faceAxis = Random::Int(3);
@@ -401,8 +414,8 @@ namespace sf
 					{
 						spheres[i].GetComponent<Transform>().position = Random::PointInSphere();
 						spheres[i].GetComponent<Transform>().scale = Random::Float() * 0.1f + 0.2f;
-						spheres[i].GetComponent<SphereCollider>().center = { 0.0f, 0.0f, 0.0f };
-						spheres[i].GetComponent<SphereCollider>().radius = Random::Float() * 0.8f;
+						spheres[i].GetComponent<Collider>().data.sphere.center = { 0.0f, 0.0f, 0.0f };
+						spheres[i].GetComponent<Collider>().data.sphere.radius = Random::Float() * 0.8f;
 					}
 					break;
 				}
@@ -419,9 +432,9 @@ namespace sf
 						capsules[i].GetComponent<Transform>().position = Random::PointInSphere();
 						capsules[i].GetComponent<Transform>().rotation = Random::Rotation();
 						capsules[i].GetComponent<Transform>().scale = Random::Float() * 0.1f + 0.2f;
-						capsules[i].GetComponent<CapsuleCollider>().centerA = rotation * glm::vec3{ 0.0f, +length * 0.5f, 0.0f };
-						capsules[i].GetComponent<CapsuleCollider>().centerB = rotation * glm::vec3{ 0.0f, -length * 0.5f, 0.0f };
-						capsules[i].GetComponent<CapsuleCollider>().radius = Random::Float() * 0.5f;
+						capsules[i].GetComponent<Collider>().data.capsule.centerA = rotation * glm::vec3{ 0.0f, +length * 0.5f, 0.0f };
+						capsules[i].GetComponent<Collider>().data.capsule.centerB = rotation * glm::vec3{ 0.0f, -length * 0.5f, 0.0f };
+						capsules[i].GetComponent<Collider>().data.capsule.radius = Random::Float() * 0.5f;
 					}
 					break;
 				}
@@ -435,9 +448,9 @@ namespace sf
 					{
 						boxes[i].GetComponent<Transform>().position = Random::PointInSphere();
 						boxes[i].GetComponent<Transform>().scale = Random::Float() * 0.1f + 0.2f;
-						boxes[i].GetComponent<BoxCollider>().center = { 0.0f, 0.0f, 0.0f };
-						boxes[i].GetComponent<BoxCollider>().size = glm::abs(Random::UnitVec3());
-						boxes[i].GetComponent<BoxCollider>().orientation = Random::Rotation();
+						boxes[i].GetComponent<Collider>().data.box.center = { 0.0f, 0.0f, 0.0f };
+						boxes[i].GetComponent<Collider>().data.box.size = glm::abs(Random::UnitVec3());
+						boxes[i].GetComponent<Collider>().data.box.orientation = Random::Rotation();
 					}
 					break;
 				}
@@ -448,10 +461,10 @@ namespace sf
 
 					spheres[0].GetComponent<Transform>().position = glm::vec3(-2.0f, 0.0f, 0.0f);
 					spheres[0].GetComponent<Transform>().scale = Random::Float() * 0.4f + 0.2f;
-					spheres[0].GetComponent<SphereCollider>().center = Random::PointInSphere();
-					spheres[0].GetComponent<SphereCollider>().radius = Random::Float() * 0.4f + 0.2f;
+					spheres[0].GetComponent<Collider>().data.sphere.center = Random::PointInSphere();
+					spheres[0].GetComponent<Collider>().data.sphere.radius = Random::Float() * 0.4f + 0.2f;
 					spheres[1].GetComponent<Transform>() = spheres[0].GetComponent<Transform>();
-					spheres[1].GetComponent<SphereCollider>() = spheres[0].GetComponent<SphereCollider>();
+					spheres[1].GetComponent<Collider>().data.sphere = spheres[0].GetComponent<Collider>().data.sphere;
 					break;
 				}
 				case TestCase::MovingCapsuleMesh:
@@ -461,11 +474,11 @@ namespace sf
 
 					capsules[0].GetComponent<Transform>().position = glm::vec3(-2.0f, 0.0f, 0.0f);
 					capsules[0].GetComponent<Transform>().scale = Random::Float() * 0.4f + 0.2f;
-					capsules[0].GetComponent<CapsuleCollider>().radius = Random::Float() * 0.4f + 0.2f;
-					capsules[0].GetComponent<CapsuleCollider>().centerA = Random::PointInSphere();
-					capsules[0].GetComponent<CapsuleCollider>().centerB = Random::PointInSphere();
+					capsules[0].GetComponent<Collider>().data.capsule.radius = Random::Float() * 0.4f + 0.2f;
+					capsules[0].GetComponent<Collider>().data.capsule.centerA = Random::PointInSphere();
+					capsules[0].GetComponent<Collider>().data.capsule.centerB = Random::PointInSphere();
 					capsules[1].GetComponent<Transform>() = capsules[0].GetComponent<Transform>();
-					capsules[1].GetComponent<CapsuleCollider>() = capsules[0].GetComponent<CapsuleCollider>();
+					capsules[1].GetComponent<Collider>().data.capsule = capsules[0].GetComponent<Collider>().data.capsule;
 					break;
 				}
 			}
@@ -503,9 +516,15 @@ namespace sf
 			spheres[i].AddComponent<Transform>();
 			capsules[i].AddComponent<Transform>();
 			boxes[i].AddComponent<Transform>();
-			spheres[i].AddComponent<SphereCollider>();
-			capsules[i].AddComponent<CapsuleCollider>();
-			boxes[i].AddComponent<BoxCollider>();
+			Collider& sphereCollider = spheres[i].AddComponent<Collider>();
+			sphereCollider.mode = CollisionMode::Sphere;
+			sphereCollider.data.sphere = Sphere();
+			Collider& capsuleCollider = capsules[i].AddComponent<Collider>();
+			capsuleCollider.mode = CollisionMode::Capsule;
+			capsuleCollider.data.capsule = Capsule();
+			Collider& boxCollider = boxes[i].AddComponent<Collider>();
+			boxCollider.mode = CollisionMode::Box;
+			boxCollider.data.box = Box();
 		}
 
 		monkeyMaterial.vertShaderFilePath = "assets/shaders/default.vert";
@@ -513,7 +532,9 @@ namespace sf
 		monkey = scene.CreateEntity();
 		monkey.AddComponent<Transform>();
 		monkey.AddComponent<Mesh>(&Defaults::MeshDataMonkey(), &monkeyMaterial);
-		monkey.AddComponent<MeshCollider>(&Defaults::MeshDataMonkey());
+		Collider& monkeyCollider = monkey.AddComponent<Collider>();
+		monkeyCollider.mode = CollisionMode::Mesh;
+		monkeyCollider.data.meshData = &Defaults::MeshDataMonkey();
 
 		GenerateShapesForCurrentCase();
 	}
@@ -562,7 +583,7 @@ namespace sf
 		}
 		case TestCase::PointBoxClosestPoint:
 		{
-			BoxCollider worldSpaceBox = EntityIntersect::WorldSpace<BoxCollider>(boxes[0]);
+			Box worldSpaceBox = WorldSpaceBox(boxes[0]);
 			DRAW_BOX(boxes[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
@@ -664,11 +685,11 @@ namespace sf
 		}
 		case TestCase::SphereSphereIntersection:
 		{
-			SphereCollider fixedSc = EntityIntersect::WorldSpace<SphereCollider>(spheres[0]);
+			Sphere fixedSc = WorldSpaceSphere(spheres[0]);
 			DRAW_SPHERE(spheres[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				SphereCollider sc = EntityIntersect::WorldSpace<SphereCollider>(spheres[i + 1]);
+				Sphere sc = WorldSpaceSphere(spheres[i + 1]);
 				if (Geometry::IntersectSphereSphere(fixedSc, sc))
 					DRAW_SPHERE(spheres[i + 1], COLOR_RED);
 				else
@@ -678,11 +699,11 @@ namespace sf
 		}
 		case TestCase::SphereCapsuleIntersection:
 		{
-			CapsuleCollider fixedCc = EntityIntersect::WorldSpace<CapsuleCollider>(capsules[0]);
+			Capsule fixedCc = WorldSpaceCapsule(capsules[0]);
 			DRAW_CAPSULE(capsules[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				SphereCollider sc = EntityIntersect::WorldSpace<SphereCollider>(spheres[i]);
+				Sphere sc = WorldSpaceSphere(spheres[i]);
 				if (Geometry::IntersectSphereCapsule(sc, fixedCc))
 					DRAW_SPHERE(spheres[i], COLOR_RED);
 				else
@@ -692,11 +713,11 @@ namespace sf
 		}
 		case TestCase::SphereBoxIntersection:
 		{
-			BoxCollider fixedBc = EntityIntersect::WorldSpace<BoxCollider>(boxes[0]);
+			Box fixedBc = WorldSpaceBox(boxes[0]);
 			DRAW_BOX(boxes[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				SphereCollider sc = EntityIntersect::WorldSpace<SphereCollider>(spheres[i]);
+				Sphere sc = WorldSpaceSphere(spheres[i]);
 				if (Geometry::IntersectSphereBox(sc, fixedBc))
 					DRAW_SPHERE(spheres[i], COLOR_RED);
 				else
@@ -706,11 +727,11 @@ namespace sf
 		}
 		case TestCase::CapsuleCapsuleIntersection:
 		{
-			CapsuleCollider fixedCc = EntityIntersect::WorldSpace<CapsuleCollider>(capsules[0]);
+			Capsule fixedCc = WorldSpaceCapsule(capsules[0]);
 			DRAW_CAPSULE(capsules[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				CapsuleCollider cc = EntityIntersect::WorldSpace<CapsuleCollider>(capsules[i + 1]);
+				Capsule cc = WorldSpaceCapsule(capsules[i + 1]);
 				if (Geometry::IntersectCapsuleCapsule(cc, fixedCc))
 					DRAW_CAPSULE(capsules[i + 1], COLOR_RED);
 				else
@@ -720,11 +741,11 @@ namespace sf
 		}
 		case TestCase::CapsuleBoxIntersection:
 		{
-			BoxCollider fixedBc = EntityIntersect::WorldSpace<BoxCollider>(boxes[0]);
+			Box fixedBc = WorldSpaceBox(boxes[0]);
 			DRAW_BOX(boxes[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				CapsuleCollider cc = EntityIntersect::WorldSpace<CapsuleCollider>(capsules[i]);
+				Capsule cc = WorldSpaceCapsule(capsules[i]);
 				if (Geometry::IntersectCapsuleBox(cc, fixedBc))
 					DRAW_CAPSULE(capsules[i], COLOR_RED);
 				else
@@ -734,11 +755,11 @@ namespace sf
 		}
 		case TestCase::BoxBoxIntersection:
 		{
-			BoxCollider fixedBc = EntityIntersect::WorldSpace<BoxCollider>(boxes[0]);
+			Box fixedBc = WorldSpaceBox(boxes[0]);
 			DRAW_BOX(boxes[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				BoxCollider bc = EntityIntersect::WorldSpace<BoxCollider>(boxes[i + 1]);
+				Box bc = WorldSpaceBox(boxes[i + 1]);
 				if (Geometry::IntersectBoxBox(bc, fixedBc))
 					DRAW_BOX(boxes[i + 1], COLOR_RED);
 				else
@@ -748,7 +769,7 @@ namespace sf
 		}
 		case TestCase::BoxTriangleIntersection:
 		{
-			BoxCollider fixedBc = EntityIntersect::WorldSpace<BoxCollider>(boxes[0]);
+			Box fixedBc = WorldSpaceBox(boxes[0]);
 			DRAW_BOX(boxes[0], COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{

@@ -6,7 +6,6 @@
 #include <VoxelVolumeData.h>
 #include <string>
 #include <Components/Transform.h>
-#include <Components/SphereCollider.h>
 
 namespace sf {
 

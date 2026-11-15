@@ -14,7 +14,9 @@
 #include <Components/Transform.h>
 #include <Components/ScreenCoordinates.h>
 #include <Components/BitmapImage.h>
-#include <Components/BezierImage.h>
+#include <Components/VectorImage.h>
+#include <Components/BitmapBillboard.h>
+#include <Components/VectorBillboard.h>
 #include <Components/Text.h>
 #include <Components/ParticleSystem.h>
 #include <Components/Camera.h>
@@ -52,9 +54,11 @@ namespace sf::Renderer {
 	void DrawMesh(const Mesh& mesh, const Transform& transform);
 	void DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& transform);
 	void DrawParticleSystem(const ParticleSystem& particleSystem, const Transform& transform, float deltaTime);
+	void DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, const Transform& transform);
+	void DrawVectorBillboard(const VectorBillboard& vectorBillboard, const Transform& transform);
 
 	void DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenCoordinates& screenCoordinates);
-	void DrawBezierImage(const BezierImage& bezierImage, const ScreenCoordinates& screenCoordinates);
+	void DrawVectorImage(const VectorImage& vectorImage, const ScreenCoordinates& screenCoordinates);
 	void DrawText(const Text& text, const ScreenCoordinates& screenCoordinates);
 
 	Debug::Config& AccessDebugConfig();
@@ -67,7 +71,7 @@ namespace sf::Renderer {
 	void InvalidateLODGroup(const LODGroup& lodGroup);
 	void InvalidateParticleSystem(const ParticleSystem& particleSystem);
 	void InvalidateMaterial(const Material& material);
-	void InvalidateBezierList(const BezierList& bezierList);
+	void InvalidateVectorGraphic(const VectorGraphic& vectorGraphic);
 
 	void Terminate();
 }

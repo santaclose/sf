@@ -39,7 +39,7 @@ namespace sf::Renderer::Nvrhi
 
 		struct Vertex
 		{
-			glm::vec2 position;
+			glm::vec3 position;
 			glm::vec2 emCoord;
 			glm::vec4 color;
 			glm::vec4 bandTransform;
@@ -51,9 +51,9 @@ namespace sf::Renderer::Nvrhi
 
 		struct PushConstants
 		{
-			glm::vec2 renderTargetSize;
+			glm::mat4 positionToClip;
 			float gradientCount;
-			float padding;
+			float padding[3];
 		};
 
 		/* GPU copy of a built slughorn::Atlas */
@@ -94,17 +94,17 @@ namespace sf::Renderer::Nvrhi
 			GpuAtlas atlas;
 		};
 
-		struct BezierListShape
+		struct VectorGraphicShape
 		{
 			slughorn::Atlas::Shape shape;
 			ShapePaint paint;
 		};
 
-		struct BezierListData
+		struct VectorGraphicData
 		{
 			bool valid = false;
-			float emPerUnit = 1.0f; // BezierList coordinates times this are em
-			std::vector<BezierListShape> shapes;
+			float emPerUnit = 1.0f; // VectorGraphic coordinates times this are em
+			std::vector<VectorGraphicShape> shapes;
 			GpuAtlas atlas;
 		};
 
@@ -120,7 +120,7 @@ namespace sf::Renderer::Nvrhi
 			std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> pipelines;
 			nvrhi::BufferHandle vertexBuffer;
 			std::unordered_map<std::string, Font> fonts;
-			std::unordered_map<const BezierList*, BezierListData> bezierLists;
+			std::unordered_map<const VectorGraphic*, VectorGraphicData> vectorGraphics;
 		};
 		VectorState* state = nullptr;
 
@@ -151,14 +151,14 @@ namespace sf::Renderer::Nvrhi
 			}
 			if (!state->vertexShader || !state->fragmentShader)
 			{
-				std::cout << "[NvrhiVector] Could not create the slug shaders, text and BezierImages will not be drawn" << std::endl;
+				std::cout << "[NvrhiVector] Could not create the slug shaders, text and VectorImages will not be drawn" << std::endl;
 				state->failed = true;
 				return false;
 			}
 
 			/* Locations follow the attribute order */
 			const nvrhi::VertexAttributeDesc attributes[] = {
-				nvrhi::VertexAttributeDesc().setName("POSITION").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(Vertex, position)).setElementStride(sizeof(Vertex)),
+				nvrhi::VertexAttributeDesc().setName("POSITION").setFormat(nvrhi::Format::RGB32_FLOAT).setOffset(offsetof(Vertex, position)).setElementStride(sizeof(Vertex)),
 				nvrhi::VertexAttributeDesc().setName("EMCOORD").setFormat(nvrhi::Format::RG32_FLOAT).setOffset(offsetof(Vertex, emCoord)).setElementStride(sizeof(Vertex)),
 				nvrhi::VertexAttributeDesc().setName("COLOR").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(Vertex, color)).setElementStride(sizeof(Vertex)),
 				nvrhi::VertexAttributeDesc().setName("BANDTRANSFORM").setFormat(nvrhi::Format::RGBA32_FLOAT).setOffset(offsetof(Vertex, bandTransform)).setElementStride(sizeof(Vertex)),
@@ -350,50 +350,50 @@ namespace sf::Renderer::Nvrhi
 			return &font;
 		}
 
-		ShapePaint ConvertPaint(const BezierList::Paint& paint, float unitsPerEm, slughorn::Atlas& atlas)
+		ShapePaint ConvertPaint(const VectorGraphic::Paint& paint, float unitsPerEm, slughorn::Atlas& atlas)
 		{
 			ShapePaint shapePaint;
-			if (paint.type == BezierList::PaintType::Color || paint.stops.empty())
+			if (paint.type == VectorGraphic::PaintType::Color || paint.stops.empty())
 			{
 				shapePaint.color = paint.color;
 				return shapePaint;
 			}
 			slughorn::GradientInfo gradientInfo;
-			for (const BezierList::GradientStop& stop : paint.stops)
+			for (const VectorGraphic::GradientStop& stop : paint.stops)
 				gradientInfo.stops.push_back({ stop.offset, { stop.color.r, stop.color.g, stop.color.b, stop.color.a } });
 			uint32_t gradientRow = atlas.addGradient(gradientInfo) - 1;
-			/* The shader works in em, scale em back to BezierList coordinates first */
+			/* The shader works in em, scale em back to VectorGraphic coordinates first */
 			glm::mat3 emToGradient = paint.gradientTransform * glm::mat3(
 				unitsPerEm, 0.0f, 0.0f,
 				0.0f, unitsPerEm, 0.0f,
 				0.0f, 0.0f, 1.0f);
-			PaintType paintType = paint.type == BezierList::PaintType::LinearGradient ? PaintType::LinearGradient : PaintType::RadialGradient;
+			PaintType paintType = paint.type == VectorGraphic::PaintType::LinearGradient ? PaintType::LinearGradient : PaintType::RadialGradient;
 			shapePaint.gradientX = glm::vec4(emToGradient[0][0], emToGradient[1][0], emToGradient[2][0], (float) gradientRow);
 			shapePaint.gradientY = glm::vec4(emToGradient[0][1], emToGradient[1][1], emToGradient[2][1], (float) paintType);
 			return shapePaint;
 		}
 
-		BezierListData* GetBezierListData(const BezierList& bezierList)
+		VectorGraphicData* GetVectorGraphicData(const VectorGraphic& vectorGraphic)
 		{
-			std::unordered_map<const BezierList*, BezierListData>::iterator it = state->bezierLists.find(&bezierList);
-			if (it != state->bezierLists.end())
+			std::unordered_map<const VectorGraphic*, VectorGraphicData>::iterator it = state->vectorGraphics.find(&vectorGraphic);
+			if (it != state->vectorGraphics.end())
 				return it->second.valid ? &it->second : nullptr;
-			BezierListData& data = state->bezierLists[&bezierList];
+			VectorGraphicData& data = state->vectorGraphics[&vectorGraphic];
 
 			/* Normalized to the width like slughorn's own SVG loader */
-			float unitsPerEm = glm::max(bezierList.size.x, 1e-6f);
+			float unitsPerEm = glm::max(vectorGraphic.size.x, 1e-6f);
 			data.emPerUnit = 1.0f / unitsPerEm;
 			slughorn::Atlas atlas(AtlasTextureWidth);
 			std::vector<ShapePaint> paints;
 			std::vector<uint32_t> keys;
-			for (uint32_t i = 0; i < bezierList.shapes.size(); i++)
+			for (uint32_t i = 0; i < vectorGraphic.shapes.size(); i++)
 			{
-				const BezierList::Shape& shape = bezierList.shapes[i];
+				const VectorGraphic::Shape& shape = vectorGraphic.shapes[i];
 				if (shape.curves.empty())
 					continue;
 				slughorn::Atlas::ShapeInfo shapeInfo;
 				shapeInfo.curves.reserve(shape.curves.size());
-				for (const BezierList::Curve& curve : shape.curves)
+				for (const VectorGraphic::Curve& curve : shape.curves)
 					shapeInfo.curves.push_back(slughorn::Atlas::Curve::quad(
 						{ curve.p0.x * data.emPerUnit, curve.p0.y * data.emPerUnit },
 						{ curve.p1.x * data.emPerUnit, curve.p1.y * data.emPerUnit },
@@ -416,10 +416,11 @@ namespace sf::Renderer::Nvrhi
 			return &data;
 		}
 
-		/* Two triangles covering the shape bounds plus a pixel for antialiasing, emToPixels can flip y */
-		void AppendShape(const slughorn::Atlas::Shape& shape, const ShapePaint& paint, const glm::vec2& origin, const glm::vec2& emToPixels, float strokeRadius, std::vector<Vertex>& vertices)
+		/* Two triangles covering the shape bounds plus a pixel for antialiasing,
+		emX and emY are the position offsets of one em along each axis and can flip it */
+		void AppendShape(const slughorn::Atlas::Shape& shape, const ShapePaint& paint, const glm::vec3& origin, const glm::vec3& emX, const glm::vec3& emY,
+			float pixelsPerEm, float strokeRadius, std::vector<Vertex>& vertices)
 		{
-			float pixelsPerEm = glm::min(glm::abs(emToPixels.x), glm::abs(emToPixels.y));
 			if (pixelsPerEm <= 0.0f)
 				return;
 			float expand = 1.0f / pixelsPerEm;
@@ -437,22 +438,33 @@ namespace sf::Renderer::Nvrhi
 			for (uint32_t corner : { 0, 1, 2, 0, 2, 3 })
 			{
 				vertex.emCoord = corners[corner];
-				vertex.position = origin + corners[corner] * emToPixels;
+				vertex.position = origin + emX * corners[corner].x + emY * corners[corner].y;
 				vertices.push_back(vertex);
 			}
 		}
 
-		nvrhi::IGraphicsPipeline* GetPipeline(nvrhi::IFramebuffer* framebuffer)
+		/* depthTest hides the shapes behind closer geometry without writing depth, like the other transparent draws */
+		nvrhi::IGraphicsPipeline* GetPipeline(nvrhi::IFramebuffer* framebuffer, bool depthTest, NvrhiStencilMode stencilMode)
 		{
 			const nvrhi::FramebufferInfoEx& framebufferInfo = framebuffer->getFramebufferInfo();
-			uint64_t key = ((uint64_t) framebufferInfo.colorFormats[0] << 40) | ((uint64_t) framebufferInfo.depthFormat << 24) | framebufferInfo.sampleCount;
+			bool hasDepth = framebufferInfo.depthFormat != nvrhi::Format::UNKNOWN;
+			depthTest = depthTest && hasDepth;
+			bool skipMasked = hasDepth && stencilMode == NvrhiStencilMode::SkipMasked;
+			uint64_t key = ((uint64_t) framebufferInfo.colorFormats[0] << 40) | ((uint64_t) framebufferInfo.depthFormat << 24) |
+				((uint64_t) skipMasked << 17) | ((uint64_t) depthTest << 16) | framebufferInfo.sampleCount;
 			nvrhi::GraphicsPipelineHandle& pipeline = state->pipelines[key];
 			if (pipeline)
 				return pipeline;
 
 			nvrhi::RenderState renderState;
 			renderState.rasterState.setCullNone();
-			renderState.depthStencilState.setDepthTestEnable(false).setDepthWriteEnable(false).setStencilEnable(false);
+			renderState.depthStencilState.setDepthTestEnable(depthTest).setDepthWriteEnable(false)
+				.setDepthFunc(nvrhi::ComparisonFunc::LessOrEqual).setStencilEnable(skipMasked);
+			/* Same stencil test as NvrhiMaterial, only draws where the render targets inside this one are not */
+			if (skipMasked)
+				renderState.depthStencilState.setStencilRefValue(0).setStencilWriteMask(0)
+					.setFrontFaceStencil(nvrhi::DepthStencilState::StencilOpDesc().setStencilFunc(nvrhi::ComparisonFunc::Equal))
+					.setBackFaceStencil(nvrhi::DepthStencilState::StencilOpDesc().setStencilFunc(nvrhi::ComparisonFunc::Equal));
 			/* Same blending as the OpenGL text and sprites */
 			renderState.blendState.targets[0].setBlendEnable(true)
 				.setSrcBlend(nvrhi::BlendFactor::SrcAlpha).setDestBlend(nvrhi::BlendFactor::InvSrcAlpha)
@@ -467,11 +479,22 @@ namespace sf::Renderer::Nvrhi
 			return pipeline;
 		}
 
-		void Draw(const GpuAtlas& atlas, const std::vector<Vertex>& vertices, const VectorTarget& target)
+		/* Maps render target pixels with y going down to clip space */
+		glm::mat4 PixelsToClip(const glm::vec2& renderTargetSize)
+		{
+			glm::mat4 pixelsToClip(0.0f);
+			pixelsToClip[0][0] = 2.0f / renderTargetSize.x;
+			pixelsToClip[1][1] = -2.0f / renderTargetSize.y;
+			pixelsToClip[3] = glm::vec4(-1.0f, 1.0f, 0.0f, 1.0f);
+			return pixelsToClip;
+		}
+
+		void Draw(const GpuAtlas& atlas, const std::vector<Vertex>& vertices, const VectorTarget& target, const glm::mat4& positionToClip,
+			bool depthTest = false, NvrhiStencilMode stencilMode = NvrhiStencilMode::None)
 		{
 			if (vertices.empty())
 				return;
-			nvrhi::IGraphicsPipeline* pipeline = GetPipeline(target.framebuffer);
+			nvrhi::IGraphicsPipeline* pipeline = GetPipeline(target.framebuffer, depthTest, stencilMode);
 			if (pipeline == nullptr)
 				return;
 			nvrhi::ICommandList* commandList = GetCommandList();
@@ -497,7 +520,7 @@ namespace sf::Renderer::Nvrhi
 			graphicsState.bindings = { atlas.bindingSet };
 			graphicsState.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(state->vertexBuffer).setSlot(0).setOffset(0) };
 			commandList->setGraphicsState(graphicsState);
-			PushConstants pushConstants = { target.size, (float) atlas.gradientCount, 0.0f };
+			PushConstants pushConstants = { positionToClip, (float) atlas.gradientCount, { 0.0f, 0.0f, 0.0f } };
 			commandList->setPushConstants(&pushConstants, sizeof(pushConstants));
 			commandList->draw(nvrhi::DrawArguments().setVertexCount((uint32_t) vertices.size()));
 		}
@@ -566,7 +589,8 @@ void sf::Renderer::Nvrhi::DrawVectorText(const Text& text, const glm::vec2& anch
 	}
 
 	/* Fonts have y going up */
-	glm::vec2 emToPixels = glm::vec2(text.size, -text.size);
+	glm::vec3 emX = glm::vec3(text.size, 0.0f, 0.0f);
+	glm::vec3 emY = glm::vec3(0.0f, -text.size, 0.0f);
 	std::vector<Vertex> vertices;
 	vertices.reserve(placedGlyphs.size() * (outlineRadius > 0.0f ? 12 : 6));
 	/* Every outline goes before every fill so outlines don't cover the neighbouring glyphs */
@@ -576,35 +600,56 @@ void sf::Renderer::Nvrhi::DrawVectorText(const Text& text, const glm::vec2& anch
 		outlinePaint.color = text.outlineColor;
 		for (uint32_t i = 0; i < placedGlyphs.size(); i++)
 			if (placedGlyphs[i].glyph->hasOutlineShape)
-				AppendShape(placedGlyphs[i].glyph->outlineShape, outlinePaint, origins[i], emToPixels, outlineRadius, vertices);
+				AppendShape(placedGlyphs[i].glyph->outlineShape, outlinePaint, glm::vec3(origins[i], 0.0f), emX, emY, text.size, outlineRadius, vertices);
 	}
 	ShapePaint paint;
 	paint.color = text.color;
 	for (uint32_t i = 0; i < placedGlyphs.size(); i++)
 		if (placedGlyphs[i].glyph->hasShape)
-			AppendShape(placedGlyphs[i].glyph->shape, paint, origins[i], emToPixels, 0.0f, vertices);
-	Draw(font->atlas, vertices, target);
+			AppendShape(placedGlyphs[i].glyph->shape, paint, glm::vec3(origins[i], 0.0f), emX, emY, text.size, 0.0f, vertices);
+	Draw(font->atlas, vertices, target, PixelsToClip(target.size));
 }
 
-void sf::Renderer::Nvrhi::DrawBezierList(const BezierList& bezierList, const glm::vec2& topLeft, float scale, const VectorTarget& target)
+void sf::Renderer::Nvrhi::DrawVectorGraphic(const VectorGraphic& vectorGraphic, const glm::vec2& topLeft, float scale, const VectorTarget& target)
 {
 	if (!Initialize())
 		return;
-	BezierListData* data = GetBezierListData(bezierList);
+	VectorGraphicData* data = GetVectorGraphicData(vectorGraphic);
 	if (data == nullptr)
 		return;
 	std::vector<Vertex> vertices;
 	vertices.reserve(data->shapes.size() * 6);
 	float pixelsPerEm = scale / data->emPerUnit;
-	for (const BezierListShape& shape : data->shapes)
-		AppendShape(shape.shape, shape.paint, topLeft, glm::vec2(pixelsPerEm, pixelsPerEm), shape.shape.strokeRadius, vertices);
-	Draw(data->atlas, vertices, target);
+	glm::vec3 emX = glm::vec3(pixelsPerEm, 0.0f, 0.0f);
+	glm::vec3 emY = glm::vec3(0.0f, pixelsPerEm, 0.0f);
+	for (const VectorGraphicShape& shape : data->shapes)
+		AppendShape(shape.shape, shape.paint, glm::vec3(topLeft, 0.0f), emX, emY, pixelsPerEm, shape.shape.strokeRadius, vertices);
+	Draw(data->atlas, vertices, target, PixelsToClip(target.size));
 }
 
-void sf::Renderer::Nvrhi::InvalidateBezierList(const BezierList& bezierList)
+void sf::Renderer::Nvrhi::DrawVectorGraphicInWorld(const VectorGraphic& vectorGraphic, const glm::vec3& topLeft, const glm::vec3& right, const glm::vec3& down,
+	float pixelsPerUnit, const glm::mat4& worldToClip, NvrhiStencilMode stencilMode, const VectorTarget& target)
+{
+	if (!Initialize())
+		return;
+	VectorGraphicData* data = GetVectorGraphicData(vectorGraphic);
+	if (data == nullptr)
+		return;
+	std::vector<Vertex> vertices;
+	vertices.reserve(data->shapes.size() * 6);
+	/* VectorGraphic coordinates have y going down like em */
+	glm::vec3 emX = right / data->emPerUnit;
+	glm::vec3 emY = down / data->emPerUnit;
+	float pixelsPerEm = pixelsPerUnit / data->emPerUnit;
+	for (const VectorGraphicShape& shape : data->shapes)
+		AppendShape(shape.shape, shape.paint, topLeft, emX, emY, pixelsPerEm, shape.shape.strokeRadius, vertices);
+	Draw(data->atlas, vertices, target, worldToClip, true, stencilMode);
+}
+
+void sf::Renderer::Nvrhi::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 {
 	if (state != nullptr)
-		state->bezierLists.erase(&bezierList);
+		state->vectorGraphics.erase(&vectorGraphic);
 }
 
 void sf::Renderer::Nvrhi::TerminateVector()

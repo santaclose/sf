@@ -49,6 +49,11 @@ namespace sf::Renderer
 
 	Debug::Config debugConfig;
 
+	/* Billboards face the camera, set in BindCamera */
+	glm::vec3 cameraRight, cameraUp, cameraForward;
+	float cameraProjectionScaleY; // projection[1][1], pixels per world unit is this times half the viewport height, divided by the depth when perspective
+	bool cameraIsPerspective;
+
 	/* OpenGL clip space depth goes from -1 to 1, Vulkan from 0 to 1 */
 	const glm::mat4 clipSpaceDepthCorrection = glm::mat4(
 		1.0f, 0.0f, 0.0f, 0.0f,
@@ -118,6 +123,9 @@ namespace sf::Renderer
 		nvrhi::BufferHandle spriteVertexBuffer;
 		nvrhi::BufferHandle spriteIndexBuffer;
 		nvrhi::SamplerHandle clampSampler;
+
+		InternalMaterial billboardMaterial;
+		nvrhi::SamplerHandle trilinearSampler;
 
 		InternalMaterial clearMaterial;
 		nvrhi::BufferHandle clearVertexBuffer;
@@ -259,14 +267,15 @@ namespace sf::Renderer
 	}
 
 	/* Draws geometry that is not a MeshData, like debug lines, the skybox and sprites,
-	overwriteDepth writes the fragment depth ignoring what is already there */
+	overwriteDepth writes the fragment depth ignoring what is already there,
+	depthTest hides the geometry behind closer geometry without writing depth, for transparent draws */
 	void DrawInternal(NvrhiMaterial* material, nvrhi::IBuffer* vertexBuffer, nvrhi::IBuffer* indexBuffer, uint32_t count,
 		nvrhi::PrimitiveType primitiveType, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr,
-		bool overwriteDepth = false)
+		bool overwriteDepth = false, bool depthTest = false)
 	{
 		nvrhi::GraphicsState state;
 		state.pipeline = material->GetPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout, primitiveType,
-			overwriteDepth, overwriteDepth, nvrhi::ComparisonFunc::Always, gpu->stencilMode);
+			overwriteDepth || depthTest, overwriteDepth, overwriteDepth ? nvrhi::ComparisonFunc::Always : nvrhi::ComparisonFunc::LessOrEqual, gpu->stencilMode);
 		if (state.pipeline == nullptr)
 			return;
 		state.framebuffer = gpu->surface->framebuffer;
@@ -284,6 +293,47 @@ namespace sf::Renderer
 			commandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(count));
 		else
 			commandList->draw(nvrhi::DrawArguments().setVertexCount(count));
+	}
+
+	/* One quad rewritten for every sprite and bitmap billboard */
+	void CreateSpriteBuffers()
+	{
+		if (gpu->spriteVertexBuffer)
+			return;
+		gpu->spriteVertexBuffer = CreateVertexBuffer(4 * positionUvVertexLayout.GetSize(), "Sprite vertices");
+		const uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
+		gpu->spriteIndexBuffer = Nvrhi::GetDevice()->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(sizeof(indices))
+			.setIsIndexBuffer(true)
+			.setInitialState(nvrhi::ResourceStates::IndexBuffer)
+			.setKeepInitialState(true)
+			.setDebugName("Sprite indices"));
+		Nvrhi::GetCommandList()->writeBuffer(gpu->spriteIndexBuffer, indices, sizeof(indices));
+	}
+
+	/* Half of the quad's width and height so its 4 corners are at size from the center */
+	glm::vec2 GetBillboardHalfSize(const glm::vec2& imageSize, float size)
+	{
+		return imageSize * (size / glm::length(imageSize));
+	}
+
+	bool IsBillboardVisible(const glm::vec3& center, float size)
+	{
+		Sphere boundingSphere;
+		boundingSphere.center = center;
+		boundingSphere.radius = size;
+		return FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition);
+	}
+
+	float GetCameraDepth(const glm::vec3& point)
+	{
+		return glm::dot(point - sharedGpuData.cameraPosition, cameraForward);
+	}
+
+	float GetPixelsPerWorldUnit(const glm::vec3& point)
+	{
+		float pixelsPerUnit = cameraProjectionScaleY * 0.5f * (float) currentViewportSize.y;
+		return cameraIsPerspective ? pixelsPerUnit / glm::max(GetCameraDepth(point), 1e-4f) : pixelsPerUnit;
 	}
 
 	void DrawSkybox(const glm::mat4& cameraView, const glm::mat4& cameraProjection)
@@ -536,6 +586,12 @@ bool sf::Renderer::Initialize(const Window& window, const Game::InitData& gameIn
 	gpu->clampSampler = device->createSampler(nvrhi::SamplerDesc()
 		.setAllFilters(true)
 		.setAllAddressModes(nvrhi::SamplerAddressMode::ClampToEdge));
+	/* Linear between texels and between mip levels */
+	gpu->trilinearSampler = device->createSampler(nvrhi::SamplerDesc()
+		.setMinFilter(true)
+		.setMagFilter(true)
+		.setMipFilter(true)
+		.setAllAddressModes(nvrhi::SamplerAddressMode::ClampToEdge));
 	/* Until SetEnvironment, materials sample black like an unbound texture in OpenGL */
 	gpu->rendererTextures.assign(SkyboxRendererTexture + 1, nullptr);
 	return true;
@@ -619,6 +675,12 @@ void sf::Renderer::BindCamera(const Camera& camera, const Transform& cameraTrans
 
 	sharedGpuData.cameraMatrix = clipSpaceDepthCorrection * cameraProjection * cameraView;
 	sharedGpuData.cameraPosition = cameraTransform.position;
+
+	cameraRight = cameraTransform.Right();
+	cameraUp = cameraTransform.Up();
+	cameraForward = cameraTransform.Forward();
+	cameraProjectionScaleY = cameraProjection[1][1];
+	cameraIsPerspective = camera.perspective;
 
 	DrawSkybox(cameraView, cameraProjection);
 }
@@ -874,18 +936,7 @@ void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenC
 		return;
 
 	uint32_t vertexSize = positionUvVertexLayout.GetSize();
-	if (!gpu->spriteVertexBuffer)
-	{
-		gpu->spriteVertexBuffer = CreateVertexBuffer(4 * vertexSize, "Sprite vertices");
-		const uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
-		gpu->spriteIndexBuffer = Nvrhi::GetDevice()->createBuffer(nvrhi::BufferDesc()
-			.setByteSize(sizeof(indices))
-			.setIsIndexBuffer(true)
-			.setInitialState(nvrhi::ResourceStates::IndexBuffer)
-			.setKeepInitialState(true)
-			.setDebugName("Sprite indices"));
-		Nvrhi::GetCommandList()->writeBuffer(gpu->spriteIndexBuffer, indices, sizeof(indices));
-	}
+	CreateSpriteBuffers();
 
 	glm::vec2 spriteTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
 	if (bitmapImage.alignmentH != ALIGNMENT_LEFT) spriteTopLeft.x -= ((float)bitmapImage.bitmap->width) * (bitmapImage.alignmentH * 0.5f);
@@ -910,16 +961,77 @@ void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenC
 		GetMaterialResources(gpu->clampSampler), &uniformOverrides);
 }
 
-void sf::Renderer::DrawBezierImage(const BezierImage& bezierImage, const ScreenCoordinates& screenCoordinates)
+void sf::Renderer::DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, const Transform& transform)
 {
-	if (bezierImage.bezierList == nullptr)
+	if (bitmapBillboard.bitmap == nullptr || bitmapBillboard.bitmap->width == 0 || bitmapBillboard.bitmap->height == 0)
 		return;
-	glm::vec2 imageSize = bezierImage.bezierList->size * bezierImage.scale;
+	if (!IsBillboardVisible(transform.position, bitmapBillboard.size))
+		return;
+	if (gpu->billboardMaterial.material.vertShaderFilePath.empty())
+	{
+		gpu->billboardMaterial.material.vertShaderFilePath = "assets/shaders/billboard.vert";
+		gpu->billboardMaterial.material.fragShaderFilePath = "assets/shaders/sprite.frag";
+		gpu->billboardMaterial.material.isDoubleSided = true;
+		gpu->billboardMaterial.material.uniforms["bitmap"].dataType = DataType::bitmap;
+		gpu->billboardMaterial.material.uniforms["bitmap"].data.p = nullptr;
+	}
+	NvrhiMaterial* material = GetInternalMaterial(gpu->billboardMaterial, positionUvVertexLayout);
+	if (material == nullptr)
+		return;
+	CreateSpriteBuffers();
+
+	glm::vec2 halfSize = GetBillboardHalfSize(glm::vec2((float) bitmapBillboard.bitmap->width, (float) bitmapBillboard.bitmap->height), bitmapBillboard.size);
+	glm::vec3 right = cameraRight * halfSize.x;
+	glm::vec3 up = cameraUp * halfSize.y;
+	/* Bitmaps are stored bottom row first, so v goes up like the camera's up axis */
+	const glm::vec2 corners[4] = { { -1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f }, { 1.0f, -1.0f } };
+	uint32_t vertexSize = positionUvVertexLayout.GetSize();
+	std::vector<uint8_t> vertices(4 * vertexSize);
+	for (uint32_t i = 0; i < 4; i++)
+	{
+		*positionUvVertexLayout.Access<glm::vec3>(vertices.data(), Buffer::Component::Position, i) = transform.position + right * corners[i].x + up * corners[i].y;
+		*positionUvVertexLayout.Access<glm::vec2>(vertices.data(), Buffer::Component::UV, i) = corners[i] * 0.5f + 0.5f;
+	}
+	Nvrhi::GetCommandList()->writeBuffer(gpu->spriteVertexBuffer, vertices.data(), vertices.size());
+
+	/* The bitmap gets mipmaps when it is uploaded, see CreateTextureFromBitmap */
+	std::unordered_map<std::string, UniformData> uniformOverrides;
+	uniformOverrides["bitmap"].p = bitmapBillboard.bitmap;
+	DrawInternal(material, gpu->spriteVertexBuffer, gpu->spriteIndexBuffer, 6, nvrhi::PrimitiveType::TriangleList,
+		GetMaterialResources(gpu->trilinearSampler), &uniformOverrides, false, true);
+}
+
+void sf::Renderer::DrawVectorBillboard(const VectorBillboard& vectorBillboard, const Transform& transform)
+{
+	if (vectorBillboard.vectorGraphic == nullptr)
+		return;
+	const glm::vec2& graphicSize = vectorBillboard.vectorGraphic->size;
+	if (graphicSize.x <= 0.0f || graphicSize.y <= 0.0f)
+		return;
+	if (!IsBillboardVisible(transform.position, vectorBillboard.size))
+		return;
+
+	glm::vec2 halfSize = GetBillboardHalfSize(graphicSize, vectorBillboard.size);
+	float worldUnitsPerGraphicUnit = halfSize.x * 2.0f / graphicSize.x;
+	/* VectorGraphic coordinates start at the top left with y going down */
+	glm::vec3 right = cameraRight * worldUnitsPerGraphicUnit;
+	glm::vec3 down = -cameraUp * worldUnitsPerGraphicUnit;
+	glm::vec3 topLeft = transform.position - cameraRight * halfSize.x + cameraUp * halfSize.y;
+	float pixelsPerGraphicUnit = worldUnitsPerGraphicUnit * GetPixelsPerWorldUnit(transform.position);
+	Nvrhi::DrawVectorGraphicInWorld(*vectorBillboard.vectorGraphic, topLeft, right, down, pixelsPerGraphicUnit, sharedGpuData.cameraMatrix,
+		gpu->stencilMode, { gpu->surface->framebuffer, gpu->viewport, glm::vec2(currentViewportSize.x, currentViewportSize.y) });
+}
+
+void sf::Renderer::DrawVectorImage(const VectorImage& vectorImage, const ScreenCoordinates& screenCoordinates)
+{
+	if (vectorImage.vectorGraphic == nullptr)
+		return;
+	glm::vec2 imageSize = vectorImage.vectorGraphic->size * vectorImage.scale;
 	glm::vec2 imageTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
-	if (bezierImage.alignmentH != ALIGNMENT_LEFT) imageTopLeft.x -= imageSize.x * (bezierImage.alignmentH * 0.5f);
-	if (bezierImage.alignmentV != ALIGNMENT_LEFT) imageTopLeft.y -= imageSize.y * (bezierImage.alignmentV * 0.5f);
+	if (vectorImage.alignmentH != ALIGNMENT_LEFT) imageTopLeft.x -= imageSize.x * (vectorImage.alignmentH * 0.5f);
+	if (vectorImage.alignmentV != ALIGNMENT_LEFT) imageTopLeft.y -= imageSize.y * (vectorImage.alignmentV * 0.5f);
 	imageTopLeft = glm::vec2(glm::round(imageTopLeft.x), glm::round(imageTopLeft.y));
-	Nvrhi::DrawBezierList(*bezierImage.bezierList, imageTopLeft, bezierImage.scale,
+	Nvrhi::DrawVectorGraphic(*vectorImage.vectorGraphic, imageTopLeft, vectorImage.scale,
 		{ gpu->surface->framebuffer, gpu->viewport, glm::vec2(currentViewportSize.x, currentViewportSize.y) });
 }
 
@@ -1019,6 +1131,41 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				if (base.isEntityEnabled)
 					DrawParticleSystem(particleSystem, transform, deltaTime);
 			}
+
+			/* Billboards are transparent and do not write depth, so they go after everything else from back to front */
+			struct BillboardDraw
+			{
+				float depth;
+				const BitmapBillboard* bitmapBillboard;
+				const VectorBillboard* vectorBillboard;
+				const Transform* transform;
+			};
+			std::vector<BillboardDraw> billboardDraws;
+			entt::view<entt::get_t<Base, BitmapBillboard, Transform>> bitmapBillboardRenderView = scene->GetRegistry().view<Base, BitmapBillboard, Transform>();
+			for (entt::entity entity : bitmapBillboardRenderView)
+			{
+				Base& base = bitmapBillboardRenderView.get<Base>(entity);
+				Transform& transform = bitmapBillboardRenderView.get<Transform>(entity);
+				if (base.isEntityEnabled)
+					billboardDraws.push_back({ GetCameraDepth(transform.position), &bitmapBillboardRenderView.get<BitmapBillboard>(entity), nullptr, &transform });
+			}
+			entt::view<entt::get_t<Base, VectorBillboard, Transform>> vectorBillboardRenderView = scene->GetRegistry().view<Base, VectorBillboard, Transform>();
+			for (entt::entity entity : vectorBillboardRenderView)
+			{
+				Base& base = vectorBillboardRenderView.get<Base>(entity);
+				Transform& transform = vectorBillboardRenderView.get<Transform>(entity);
+				if (base.isEntityEnabled)
+					billboardDraws.push_back({ GetCameraDepth(transform.position), nullptr, &vectorBillboardRenderView.get<VectorBillboard>(entity), &transform });
+			}
+			std::sort(billboardDraws.begin(), billboardDraws.end(), [](const BillboardDraw& a, const BillboardDraw& b) { return a.depth > b.depth; });
+			for (const BillboardDraw& billboardDraw : billboardDraws)
+			{
+				if (billboardDraw.bitmapBillboard != nullptr)
+					DrawBitmapBillboard(*billboardDraw.bitmapBillboard, *billboardDraw.transform);
+				else
+					DrawVectorBillboard(*billboardDraw.vectorBillboard, *billboardDraw.transform);
+			}
+
 			if (debugConfig.colliders)
 			{
 				entt::view<entt::get_t<Base, Collider, Transform>> colliderRenderView = scene->GetRegistry().view<Base, Collider, Transform>();
@@ -1052,14 +1199,14 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				if (base.isEntityEnabled && bitmapImage.renderTargetId == i)
 					DrawBitmapImage(bitmapImage, screenCooordinates);
 			}
-			entt::view<entt::get_t<Base, BezierImage, ScreenCoordinates>> bezierImageRenderView = scene->GetRegistry().view<Base, BezierImage, ScreenCoordinates>();
-			for (entt::entity entity : bezierImageRenderView)
+			entt::view<entt::get_t<Base, VectorImage, ScreenCoordinates>> vectorImageRenderView = scene->GetRegistry().view<Base, VectorImage, ScreenCoordinates>();
+			for (entt::entity entity : vectorImageRenderView)
 			{
-				Base& base = bezierImageRenderView.get<Base>(entity);
-				BezierImage& bezierImage = bezierImageRenderView.get<BezierImage>(entity);
-				ScreenCoordinates& screenCooordinates = bezierImageRenderView.get<ScreenCoordinates>(entity);
-				if (base.isEntityEnabled && bezierImage.renderTargetId == i)
-					DrawBezierImage(bezierImage, screenCooordinates);
+				Base& base = vectorImageRenderView.get<Base>(entity);
+				VectorImage& vectorImage = vectorImageRenderView.get<VectorImage>(entity);
+				ScreenCoordinates& screenCooordinates = vectorImageRenderView.get<ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && vectorImage.renderTargetId == i)
+					DrawVectorImage(vectorImage, screenCooordinates);
 			}
 			entt::view<entt::get_t<Base, Text, ScreenCoordinates>> textRenderView = scene->GetRegistry().view<Base, Text, ScreenCoordinates>();
 			for (entt::entity entity : textRenderView)
@@ -1108,9 +1255,9 @@ void sf::Renderer::InvalidateParticleSystem(const ParticleSystem& particleSystem
 		printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
 }
 
-void sf::Renderer::InvalidateBezierList(const BezierList& bezierList)
+void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 {
-	Nvrhi::InvalidateBezierList(bezierList);
+	Nvrhi::InvalidateVectorGraphic(vectorGraphic);
 }
 
 void sf::Renderer::InvalidateMaterial(const Material& material)
@@ -1147,6 +1294,7 @@ void sf::Renderer::Terminate()
 		DeleteInternalMaterial(gpu->lineMaterial);
 		DeleteInternalMaterial(gpu->skyboxMaterial);
 		DeleteInternalMaterial(gpu->spriteMaterial);
+		DeleteInternalMaterial(gpu->billboardMaterial);
 		DeleteInternalMaterial(gpu->clearMaterial);
 		Nvrhi::TerminateVector();
 		delete gpu;

@@ -1,7 +1,7 @@
 #version 450
 #extension GL_EXT_samplerless_texture_functions : require
 
-// Vulkan GLSL used by the NVRHI renderer to draw text and BezierImages with slughorn.
+// Vulkan GLSL used by the NVRHI renderer to draw text, VectorImages and VectorBillboards with slughorn.
 // The slug_ functions are copied from slughorn's example/slughorn-example-glfw.cpp
 // (MIT License, Copyright (c) 2026 AlphaPixel LLC), only the texture names and the end of
 // slug_RenderStroke() changed.
@@ -21,7 +21,7 @@ layout(set = 0, binding = 3) uniform sampler gradientSampler;
 
 layout(push_constant) uniform PushConstants
 {
-	vec2 renderTargetSize;
+	mat4 positionToClip;
 	float gradientCount;
 };
 

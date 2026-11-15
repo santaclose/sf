@@ -19,7 +19,7 @@
 #include <Components/ScreenCoordinates.h>
 #include <Components/Text.h>
 #include <Components/BitmapImage.h>
-#include <Components/BezierImage.h>
+#include <Components/VectorImage.h>
 #include <Importer/SvgImporter.h>
 
 
@@ -28,14 +28,14 @@ namespace sf
 	namespace Game
 	{
 		Scene scene;
-		Entity textA, textB, textC, bitmapImageTest, bezierImageTest;
+		Entity textA, textB, textC, bitmapImageTest, vectorImageTest;
 
 		char textStringA[256];
 		char textStringB[256];
 		char textStringC[256];
 
 		Bitmap testBitmap;
-		BezierList testBezierList;
+		VectorGraphic testVectorGraphic;
 
 		void DownloadAssetDependencies(const std::vector<std::string>& urls, const std::string& targetPath)
 		{
@@ -120,14 +120,14 @@ namespace sf
 		}
 
 		{
-			bezierImageTest = scene.CreateEntity();
-			ScreenCoordinates& e_scbz = bezierImageTest.AddComponent<ScreenCoordinates>();
+			vectorImageTest = scene.CreateEntity();
+			ScreenCoordinates& e_scbz = vectorImageTest.AddComponent<ScreenCoordinates>();
 			e_scbz.origin = { 0.5f, 0.25f };
 			e_scbz.offset = { 0, 0 };
 			int svgId = SvgImporter::Load("assets/examples/23.svg");
 			if (svgId > -1)
-				SvgImporter::GenerateBezierList(svgId, testBezierList);
-			BezierImage& e_bzi = bezierImageTest.AddComponent<BezierImage>(&testBezierList);
+				SvgImporter::GenerateVectorGraphic(svgId, testVectorGraphic);
+			VectorImage& e_bzi = vectorImageTest.AddComponent<VectorImage>(&testVectorGraphic);
 			e_bzi.scale = 0.5f;
 			e_bzi.alignmentH = ALIGNMENT_CENTER;
 			e_bzi.alignmentV = ALIGNMENT_CENTER;
@@ -151,7 +151,7 @@ namespace sf
 		scene.DestroyEntity(textB);
 		scene.DestroyEntity(textC);
 		scene.DestroyEntity(bitmapImageTest);
-		scene.DestroyEntity(bezierImageTest);
+		scene.DestroyEntity(vectorImageTest);
 	}
 
 	void Game::OnUpdate(float deltaTime, float time)
@@ -217,15 +217,15 @@ namespace sf
 				bitmapImageTest.GetComponent<BitmapImage>().alignmentV = Math::Mod(bitmapImageTest.GetComponent<BitmapImage>().alignmentV, 3);
 				ImGui::EndMenu();
 			}
-			if (ImGui::BeginMenu("Bezier image"))
+			if (ImGui::BeginMenu("Vector image"))
 			{
-				ImGui::DragFloat2("Origin", &bezierImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
-				ImGui::DragInt2("Offset", &bezierImageTest.GetComponent<ScreenCoordinates>().offset.x);
-				ImGui::DragFloat("Scale", &bezierImageTest.GetComponent<BezierImage>().scale, 0.01f, 0.01f, 100.0f);
-				ImGui::DragInt("Horizontal alignment", (int*)&bezierImageTest.GetComponent<BezierImage>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&bezierImageTest.GetComponent<BezierImage>().alignmentV, 0.2f);
-				bezierImageTest.GetComponent<BezierImage>().alignmentH = Math::Mod(bezierImageTest.GetComponent<BezierImage>().alignmentH, 3);
-				bezierImageTest.GetComponent<BezierImage>().alignmentV = Math::Mod(bezierImageTest.GetComponent<BezierImage>().alignmentV, 3);
+				ImGui::DragFloat2("Origin", &vectorImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
+				ImGui::DragInt2("Offset", &vectorImageTest.GetComponent<ScreenCoordinates>().offset.x);
+				ImGui::DragFloat("Scale", &vectorImageTest.GetComponent<VectorImage>().scale, 0.01f, 0.01f, 100.0f);
+				ImGui::DragInt("Horizontal alignment", (int*)&vectorImageTest.GetComponent<VectorImage>().alignmentH, 0.2f);
+				ImGui::DragInt("Vertical alignment", (int*)&vectorImageTest.GetComponent<VectorImage>().alignmentV, 0.2f);
+				vectorImageTest.GetComponent<VectorImage>().alignmentH = Math::Mod(vectorImageTest.GetComponent<VectorImage>().alignmentH, 3);
+				vectorImageTest.GetComponent<VectorImage>().alignmentV = Math::Mod(vectorImageTest.GetComponent<VectorImage>().alignmentV, 3);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMainMenuBar();

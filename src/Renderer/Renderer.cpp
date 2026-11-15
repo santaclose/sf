@@ -762,11 +762,27 @@ void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenC
 	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 }
 
-void sf::Renderer::DrawBezierImage(const BezierImage& bezierImage, const ScreenCoordinates& screenCoordinates)
+void sf::Renderer::DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, const Transform& transform)
 {
 	static bool reported = false;
 	if (!reported)
-		printf("[Renderer] BezierImage is only supported by the NVRHI renderer\n");
+		printf("[Renderer] BitmapBillboard is only supported by the NVRHI renderer\n");
+	reported = true;
+}
+
+void sf::Renderer::DrawVectorBillboard(const VectorBillboard& vectorBillboard, const Transform& transform)
+{
+	static bool reported = false;
+	if (!reported)
+		printf("[Renderer] VectorBillboard is only supported by the NVRHI renderer\n");
+	reported = true;
+}
+
+void sf::Renderer::DrawVectorImage(const VectorImage& vectorImage, const ScreenCoordinates& screenCoordinates)
+{
+	static bool reported = false;
+	if (!reported)
+		printf("[Renderer] VectorImage is only supported by the NVRHI renderer\n");
 	reported = true;
 }
 
@@ -917,6 +933,20 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				if (base.isEntityEnabled)
 					DrawParticleSystem(particleSystem, transform, deltaTime);
 			}
+			auto bitmapBillboardView = scene->GetRegistry().view<Base, BitmapBillboard, Transform>();
+			for (auto entity : bitmapBillboardView)
+			{
+				auto [base, bitmapBillboard, transform] = bitmapBillboardView.get<Base, BitmapBillboard, Transform>(entity);
+				if (base.isEntityEnabled)
+					DrawBitmapBillboard(bitmapBillboard, transform);
+			}
+			auto vectorBillboardView = scene->GetRegistry().view<Base, VectorBillboard, Transform>();
+			for (auto entity : vectorBillboardView)
+			{
+				auto [base, vectorBillboard, transform] = vectorBillboardView.get<Base, VectorBillboard, Transform>(entity);
+				if (base.isEntityEnabled)
+					DrawVectorBillboard(vectorBillboard, transform);
+			}
 			if (debugConfig.colliders)
 			{
 				auto colliderView = scene->GetRegistry().view<Base, Collider, Transform>();
@@ -950,12 +980,12 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				if (base.isEntityEnabled && bitmapImage.renderTargetId == i)
 					DrawBitmapImage(bitmapImage, screenCooordinates);
 			}
-			auto bezierImageRenderView = scene->GetRegistry().view<Base, BezierImage, ScreenCoordinates>();
-			for (auto entity : bezierImageRenderView)
+			auto vectorImageRenderView = scene->GetRegistry().view<Base, VectorImage, ScreenCoordinates>();
+			for (auto entity : vectorImageRenderView)
 			{
-				auto [base, bezierImage, screenCooordinates] = bezierImageRenderView.get<Base, BezierImage, ScreenCoordinates>(entity);
-				if (base.isEntityEnabled && bezierImage.renderTargetId == i)
-					DrawBezierImage(bezierImage, screenCooordinates);
+				auto [base, vectorImage, screenCooordinates] = vectorImageRenderView.get<Base, VectorImage, ScreenCoordinates>(entity);
+				if (base.isEntityEnabled && vectorImage.renderTargetId == i)
+					DrawVectorImage(vectorImage, screenCooordinates);
 			}
 			auto textRenderView = scene->GetRegistry().view<Base, Text, ScreenCoordinates>();
 			for (auto entity : textRenderView)
@@ -968,7 +998,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 	}
 }
 
-void sf::Renderer::InvalidateBezierList(const BezierList& bezierList)
+void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 {
 }
 

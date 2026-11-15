@@ -1,8 +1,8 @@
 #version 450
 
-// Vulkan GLSL used by the NVRHI renderer to draw text and BezierImages with slughorn
+// Vulkan GLSL used by the NVRHI renderer to draw text, VectorImages and VectorBillboards with slughorn
 
-layout(location = 0) in vec2 inPosition; // render target pixels, y going down
+layout(location = 0) in vec3 inPosition; // render target pixels with y going down, or world space for billboards
 layout(location = 1) in vec2 inEmCoord;
 layout(location = 2) in vec4 inColor;
 layout(location = 3) in vec4 inBandTransform; // bandScaleX/Y, bandOffsetX/Y
@@ -13,7 +13,7 @@ layout(location = 7) in float inStrokeRadius; // > 0: the curves are the center 
 
 layout(push_constant) uniform PushConstants
 {
-	vec2 renderTargetSize;
+	mat4 positionToClip;
 	float gradientCount;
 };
 
@@ -34,5 +34,5 @@ void main()
 	fGradientX = inGradientX;
 	fGradientY = inGradientY;
 	fStrokeRadius = inStrokeRadius;
-	gl_Position = vec4(inPosition.x / renderTargetSize.x * 2.0 - 1.0, -inPosition.y / renderTargetSize.y * 2.0 + 1.0, 0.0, 1.0);
+	gl_Position = positionToClip * vec4(inPosition, 1.0);
 }

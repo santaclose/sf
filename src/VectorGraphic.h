@@ -8,7 +8,7 @@ namespace sf
 {
 	/* Vector equivalent of a Bitmap, shapes made of quadratic Bezier curves.
 	Coordinates are in pixels with the origin at the top left corner and y going down, like in SVG */
-	struct BezierList
+	struct VectorGraphic
 	{
 		struct Curve
 		{
@@ -33,7 +33,7 @@ namespace sf
 			PaintType type = PaintType::Color;
 			glm::vec4 color = { 1.0f, 1.0f, 1.0f, 1.0f };
 			std::vector<GradientStop> stops; // sorted by offset
-			/* Maps BezierList coordinates to gradient space, where a linear gradient goes from y = 0 to y = 1
+			/* Maps VectorGraphic coordinates to gradient space, where a linear gradient goes from y = 0 to y = 1
 			and a radial gradient goes from the origin to a distance of 1, like NanoSVG gradients */
 			glm::mat3 gradientTransform = glm::mat3(1.0f);
 		};

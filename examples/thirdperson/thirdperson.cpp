@@ -2,6 +2,7 @@
 #include <imgui.h>
 #include <iostream>
 #include <fstream>
+#include <cstring>
 
 #include <glm/gtx/rotate_vector.hpp>
 
@@ -17,6 +18,7 @@
 
 #include <Importer/GltfImporter.h>
 #include <Importer/ObjImporter.h>
+#include <Importer/SvgImporter.h>
 
 #include <Scene/Entity.h>
 #include <Scene/Scene.h>
@@ -26,6 +28,8 @@
 #include <Components/Camera.h>
 #include <Components/Transform.h>
 #include <Components/Collider.h>
+#include <Components/ScreenCoordinates.h>
+#include <Components/VectorImage.h>
 
 #include "../Terrain.hpp"
 
@@ -40,6 +44,16 @@
 #define GIMBAL_OFFSET_FOX 0.5f
 
 #define TREE_COUNT 500
+
+#define MAX_SHOT_DISTANCE 150.0f
+#define FIRE_INTERVAL 0.11f
+#define RECOIL_PUSHBACK 0.05f
+#define RECOIL_KICK 0.07f
+#define RECOIL_RECOVERY 12.0f
+#define MAX_RECOIL 1.6f
+#define CAMERA_KICK 0.006f
+#define TRACER_LIFETIME 0.06f
+#define CROSSHAIR_SCALE 0.10f
 
 #include "houseObjectManager.h"
 
@@ -120,10 +134,50 @@ namespace sf
 		float shanyungCapsuleSeparation;
 		LODGroup shanyungLodGroup;
 		bool shanyungIsAiming = false;
+		bool forceAim = false;
+		bool showMuzzle = false;
 		float shanyungAimingWeight = 0.0f;
 		bool shanyungIsCrouching = false;
 		float shanyungCrouchWeight = 0.0f;
 		glm::vec3 shanyungAimCameraPosition;
+
+		Entity gun, crosshair;
+		MeshData* gunMesh;
+		VectorGraphic crosshairGraphic;
+		const glm::vec3 gunColors[3] = { { 0.05f, 0.05f, 0.055f }, { 0.12f, 0.12f, 0.12f }, { 0.25f, 0.25f, 0.26f } };
+		uint32_t shanyungSpineBones[3];
+		uint32_t shanyungChestBone;
+		uint32_t shanyungRightHandBone;
+		uint32_t shanyungLeftHandBone;
+		// Kept out of the skeleton so UpdateAnimation doesn't solve them, they are solved after placing the gun.
+		// The animation already puts the right hand where it should be, it only needs IK to follow the recoil
+		std::unordered_map<uint32_t, TwoBoneIkData> shanyungLeftArmIk;
+		std::unordered_map<uint32_t, TwoBoneIkData> shanyungBothArmsIk;
+		glm::vec3 rightHandIkPos, leftHandIkPos;
+		glm::quat rightHandIkRot, leftHandIkRot;
+		// The gun mesh has the right wrist at the origin and the barrel along +Z
+		glm::vec3 gunMuzzle = { 0.0f, 0.068f, 0.7f };
+		glm::vec3 leftHandPosInGun = { 0.052f, 0.051f, 0.340f };
+		glm::vec3 rightHandOffsetInGun = glm::vec3(0.0f); // moves the right hand away from where the animation puts it
+		bool overrideRightHandOffset = false; // set from ImGui, otherwise it's interpolated from the captured offsets
+		Transform gunInHandOffset = { { 0.026f, 0.01f, 0.0f } }; // moves the gun away from the right hand
+		glm::vec3 gunInHandEuler = glm::vec3(0.0f), gunBackEuler; // degrees, edited from ImGui
+		glm::quat leftHandRotInGun;
+		Transform gunBackOffset; // relative to the chest bone
+		float gunRecoil = 0.0f;
+		float gunFireCooldown = 0.0f;
+		struct Tracer
+		{
+			glm::vec3 from, to;
+			float life;
+		};
+		std::vector<Tracer> tracers;
+		// const glm::vec3 shanyungAimLeftHandOffset = { 0.052f, 0.051f, 0.340f };
+		// const glm::vec3 shanyungAimGunOffset = { 0.026f, 0.01f, 0.0f };
+		const glm::vec3 shanyungAimCrouchRightHandOffset = { -0.066f, -0.058f, -0.116f };
+		const glm::vec3 shanyungAimCrouchMovingRightHandOffset = { -0.030f, 0.020f, -0.064f };
+		const glm::vec3 shanyungAimStandRightHandOffset = { 0.074f, 0.178f, 0.016f };
+		const glm::vec3 shanyungAimStandMovingRightHandOffset = { -0.030f, 0.058f, -0.01f };
 
 		SkeletonData* foxSkeleton;
 		MeshData* foxMesh;
@@ -139,6 +193,7 @@ namespace sf
 		Material buildingFlatMaterial;
 		Material characterMaterial;
 		Material genericMaterial;
+		Material treeLeavesMaterial;
 		Terrain terrain;
 
 		const glm::vec3 treeLeavesColor = { 0.0f, 0.44f, 0.0f };
@@ -197,6 +252,134 @@ namespace sf
 			fox.SetEnabled(!f);
 			foxCol.SetEnabled(!f);
 			shanyung.SetEnabled(f);
+			gun.SetEnabled(f);
+			crosshair.SetEnabled(false);
+		}
+
+		uint32_t FindBone(const SkeletonData& skeleton, const char* name)
+		{
+			for (uint32_t i = 0; i < skeleton.GetBoneCount(); i++)
+				if (skeleton.GetBoneData(i).name != nullptr && strcmp(skeleton.GetBoneData(i).name, name) == 0)
+					return i;
+			assert(false);
+			return ~0u;
+		}
+
+		// Distance from the camera to whatever is under the crosshair
+		float AimRaycast(const glm::vec3& origin, const glm::vec3& dir)
+		{
+			float hitDistance = MAX_SHOT_DISTANCE;
+			Geometry::RayHit rh;
+			for (int i = 0; i < houses.size(); i++)
+			{
+				if (EntityIntersect::RayMesh(origin, dir, houses[i].entity, &rh) && rh.distance < hitDistance)
+					hitDistance = rh.distance;
+			}
+			for (float t = 0.5f; t < hitDistance; t += 0.5f)
+			{
+				glm::vec3 p = origin + dir * t;
+				float terrainY;
+				terrain.Sample(p, terrainY);
+				if (p.y < terrainY)
+					return t;
+			}
+			return hitDistance;
+		}
+
+		/* Runs after the animation and camera updates.
+		While aiming, the spine bends towards the aim pitch and the gun goes in the animated right hand pointing at the crosshair target,
+		then the left hand is solved onto the gun with the two bone IK. Recoil moves the gun and the right hand is solved to follow it */
+		void UpdateShanyungGun(float deltaTime)
+		{
+			Transform& e_t = shanyung.GetComponent<Transform>();
+			const Transform& camT = cameraObject.GetComponent<Transform>();
+			SkeletonCoreData& core = shanyungSkeleton->m_core;
+			float w = shanyungAimingWeight;
+
+			if (!overrideRightHandOffset)
+			{
+				float movingWeight = glm::min(glm::length(shanyungRifleBlendSpaceCurrentPos), 1.0f);
+				glm::vec3 stand = glm::mix(shanyungAimStandRightHandOffset, shanyungAimStandMovingRightHandOffset, movingWeight);
+				glm::vec3 crouch = glm::mix(shanyungAimCrouchRightHandOffset, shanyungAimCrouchMovingRightHandOffset, movingWeight);
+				rightHandOffsetInGun = glm::mix(stand, crouch, shanyungCrouchWeight);
+			}
+
+			glm::vec3 aimTarget = camT.position + camT.Forward() * AimRaycast(camT.position, camT.Forward());
+			glm::vec3 aimTargetEntitySpace = e_t.Inverse().ApplyToPoint(aimTarget);
+
+			bool fired = false;
+			gunFireCooldown -= deltaTime;
+			if (shanyungIsAiming && w > 0.9f && Input::MouseButton(0) && !ImGui::GetIO().WantCaptureMouse && gunFireCooldown <= 0.0f)
+			{
+				gunFireCooldown = FIRE_INTERVAL;
+				gunRecoil = glm::min(gunRecoil + 1.0f, MAX_RECOIL);
+				targetGimbalRotation.x -= CAMERA_KICK;
+				fired = true;
+			}
+			gunRecoil *= glm::exp(-deltaTime * RECOIL_RECOVERY);
+
+			Transform gunEntitySpace;
+			if (w > 0.01f)
+			{
+				// The character faces +Z, so aiming up is a negative rotation around X
+				glm::vec3 aimDir = glm::normalize(aimTargetEntitySpace - core.m_boneTransforms[shanyungRightHandBone].position);
+				float pitch = glm::clamp(glm::asin(glm::clamp(aimDir.y, -1.0f, 1.0f)), glm::radians(-70.0f), glm::radians(70.0f));
+				for (uint32_t i = 0; i < 3; i++)
+				{
+					glm::quat boneRot = core.m_boneTransforms[shanyungSpineBones[i]].rotation;
+					glm::quat pitchRot = glm::angleAxis(-pitch * w / 3.0f, glm::vec3(1.0f, 0.0f, 0.0f));
+					core.m_boneLocalTransforms[shanyungSpineBones[i]].rotation *= glm::inverse(boneRot) * pitchRot * boneRot;
+				}
+				core.PropagateLocalTransforms();
+
+				const Transform& rightHand = core.m_boneTransforms[shanyungRightHandBone];
+				const Transform& leftHand = core.m_boneTransforms[shanyungLeftHandBone];
+				aimDir = glm::normalize(aimTargetEntitySpace - rightHand.position);
+				glm::quat aimRot = glm::quatLookAt(-aimDir, glm::vec3(0.0f, 1.0f, 0.0f));
+				glm::vec3 grip = rightHand.position + aimRot * rightHandOffsetInGun * w;
+				aimDir = glm::normalize(aimTargetEntitySpace - grip);
+				aimRot = glm::quatLookAt(-aimDir, glm::vec3(0.0f, 1.0f, 0.0f));
+				glm::quat recoilKick = glm::angleAxis(-gunRecoil * RECOIL_KICK * w, aimRot * glm::vec3(1.0f, 0.0f, 0.0f));
+				Transform handAimed;
+				handAimed.rotation = recoilKick * aimRot;
+				handAimed.position = grip - aimDir * gunRecoil * RECOIL_PUSHBACK * w;
+				Transform gunAimed = handAimed;
+				gunAimed.Apply(gunInHandOffset);
+
+				// Solving the right arm onto its own position would be degenerate, so it is only solved while it has to move
+				bool recoiling = gunRecoil > 0.01f || glm::dot(rightHandOffsetInGun, rightHandOffsetInGun) > 1e-8f;
+				rightHandIkPos = handAimed.position;
+				rightHandIkRot = recoilKick * rightHand.rotation;
+				leftHandIkPos = glm::mix(leftHand.position, gunAimed.ApplyToPoint(leftHandPosInGun), w);
+				leftHandIkRot = glm::slerp(leftHand.rotation, gunAimed.rotation * leftHandRotInGun, w);
+				core.PropagateLocalTransforms(recoiling ? &shanyungBothArmsIk : &shanyungLeftArmIk, true);
+
+				if (w > 0.5f)
+					gunEntitySpace = gunAimed;
+			}
+			if (w <= 0.5f)
+			{
+				gunEntitySpace = core.m_boneTransforms[shanyungChestBone];
+				gunEntitySpace.Apply(gunBackOffset);
+				gunEntitySpace.scale = 1.0f;
+			}
+
+			Transform& gunT = gun.GetComponent<Transform>();
+			gunT = e_t;
+			gunT.Apply(gunEntitySpace);
+
+			if (fired)
+				tracers.push_back({ gunT.ApplyToPoint(gunMuzzle), aimTarget, TRACER_LIFETIME });
+			if (showMuzzle)
+			{
+				Sphere muzzleMarker;
+				muzzleMarker.center = gunT.ApplyToPoint(gunMuzzle);
+				muzzleMarker.radius = 0.03f;
+				Renderer::Debug::AddSphere(muzzleMarker, glm::vec3(1.0f, 0.0f, 0.0f));
+			}
+
+			crosshair.SetEnabled(w > 0.9f);
+			crosshair.GetComponent<VectorImage>().scale = CROSSHAIR_SCALE * (1.0f + 0.35f * gunRecoil);
 		}
 
 		float CharacterStepCastShanyung(Entity charEntity)
@@ -295,7 +478,8 @@ namespace sf
 			"https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/Fox/glTF-Binary/Fox.glb",
 			"https://us.v-cdn.net/5021068/uploads/editor/ha/7frj09nru4zu.png",
 			"https://github.com/santaclose/sample_models/raw/master/shanyung_blendspace2d.glb",
-			"https://casual-effects.com/g3d/data10/research/model/horseChestnut/chestnut.zip"
+			"https://casual-effects.com/g3d/data10/research/model/horseChestnut/chestnut.zip",
+			"https://opengameart.org/sites/default/files/ultimate_gun_pack_by_quaternius.zip"
 			}, "assets/examples/");
 
 		eyeColorBitmap.CreateFromFile("assets/examples/eye_c.png");
@@ -323,6 +507,19 @@ namespace sf
 		genericMaterial.uniforms["aoSamplerSize"] = { DataType::vec3f32, nullptr };
 		genericMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
 		genericMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
+
+		treeLeavesMaterial.vertShaderFilePath = "assets/shaders/default.vert";
+		treeLeavesMaterial.fragShaderFilePath = "examples/thirdperson/generic.frag";
+		treeLeavesMaterial.uniforms["color"] = { DataType::vec3f32, nullptr };
+		treeLeavesMaterial.uniforms["useColorSampler"] = { DataType::b, 0 };
+		treeLeavesMaterial.uniforms["colorSampler"] = { DataType::bitmap, nullptr };
+		treeLeavesMaterial.uniforms["useAoSampler"] = { DataType::b, 0 };
+		treeLeavesMaterial.uniforms["aoSampler"] = { DataType::bitmap, nullptr };
+		treeLeavesMaterial.uniforms["aoSamplerOrigin"] = { DataType::vec3f32, nullptr };
+		treeLeavesMaterial.uniforms["aoSamplerSize"] = { DataType::vec3f32, nullptr };
+		treeLeavesMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
+		treeLeavesMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
+		treeLeavesMaterial.drawMode = MaterialDrawMode::Lines;
 
 		buildingMaterial.vertShaderFilePath = "assets/shaders/default.vert";
 		buildingMaterial.fragShaderFilePath = "examples/thirdperson/building.frag";
@@ -549,9 +746,10 @@ namespace sf
 				Mesh& m = trees.back().AddComponent<Mesh>(treeLodGroup, &genericMaterial);
 				assert(m.uniformOverrides.size() == 2);
 				m.uniformOverrides[0]["color"].p = &treeBranchColor;
+				m.materials[1] = &treeLeavesMaterial;
 				m.uniformOverrides[1]["color"].p = &treeLeavesColor;
 				Collider& treeCollider = trees.back().AddComponent<Collider>();
-				treeCollider.mode = CollisionMode::MeshBoundingSphere;
+				treeCollider.mode = CollisionMode::Mesh;
 				treeCollider.data.meshData = treeLodGroup->GetMeshDataForLOD(0);
 				Transform& t = trees.back().AddComponent<Transform>();
 
@@ -653,7 +851,7 @@ namespace sf
 					{"rifleForward", 1.0f, {0.0f, 1.0f}},
 					{"rifleLeft", 1.0f, {-1.0f, 0.0f}},
 					{"rifleRight", 1.0f, {1.0f, 0.0f}},
-					{"rifleBackward", 1.75f, {0.0f, -1.0f}},
+					{"rifleBackward", 1.0f, {0.0f, -1.0f}},
 					{"rifleForwardLeft", 1.0f, {-1.0f, 1.0f}},
 					{"rifleForwardRight", 1.0f, {1.0f, 1.0f}},
 					{"rifleBackwardLeft", 1.0f, {-1.0f, -1.0f}},
@@ -676,6 +874,79 @@ namespace sf
 				{ 0.0f, 0.0f },
 				shanyungRifleCrouchWeights.data());
 			shanyungSkeleton->SetAnimate(true);
+
+			shanyungSpineBones[0] = FindBone(*shanyungSkeleton, "spine_01");
+			shanyungSpineBones[1] = FindBone(*shanyungSkeleton, "spine_02");
+			shanyungSpineBones[2] = FindBone(*shanyungSkeleton, "spine_03");
+			shanyungChestBone = shanyungSpineBones[2];
+			shanyungRightHandBone = FindBone(*shanyungSkeleton, "hand_r");
+			shanyungLeftHandBone = FindBone(*shanyungSkeleton, "hand_l");
+			shanyungSkeleton->AddTwoBoneIkData(shanyungLeftHandBone, &leftHandIkPos, &leftHandIkRot);
+			shanyungLeftArmIk = shanyungSkeleton->m_ikData;
+			shanyungSkeleton->AddTwoBoneIkData(shanyungRightHandBone, &rightHandIkPos, &rightHandIkRot);
+			shanyungBothArmsIk = std::move(shanyungSkeleton->m_ikData);
+			shanyungSkeleton->m_ikData.clear();
+		}
+		{
+			// The raw model has the barrel along +X with the muzzle at the +X end and its right side facing +Z
+			const float gunScale = 0.16f;
+			const glm::vec3 rawRightWrist = { -0.46f, -0.04f, 0.0f };
+			Transform gunImportTransform;
+			gunImportTransform.rotation = glm::angleAxis(-Math::Pi * 0.5f, glm::vec3(0.0f, 1.0f, 0.0f));
+			gunImportTransform.scale = gunScale;
+			gunImportTransform.position = -(gunImportTransform.rotation * (rawRightWrist * gunScale));
+
+			gunMesh = new MeshData();
+			int objid = ObjImporter::Load("assets/examples/ultimate_gun_pack_by_quaternius/Ultimate Gun Pack - July 2019/OBJ/AssaultRifle_5.obj");
+			ObjImporter::GenerateMeshData(objid, treeObjectVertexLayout, *gunMesh);
+			MeshProcessor::TransformMesh(*gunMesh, gunImportTransform);
+			{
+				sf::VoxelVolumeData gunvv;
+				gunvv.BuildFromMesh(*gunMesh, 0.01);
+				sf::MeshProcessor::ComputeVertexAmbientOcclusion(*gunMesh, &gunvv);
+			}
+
+			gun = scene.CreateEntity();
+			gun.AddComponent<Transform>();
+			Mesh& m = gun.AddComponent<Mesh>(gunMesh, &genericMaterial);
+			for (uint32_t i = 0; i < m.uniformOverrides.size(); i++)
+				m.uniformOverrides[i]["color"].p = &gunColors[glm::min(i, 2u)];
+
+			/* The back slot comes from the idle pose and the left hand rotation from the rifle idle pose,
+			where the gun is level and points forward, so the hand rotation there is already relative to the gun */
+			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 1.0f);
+			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, 0.0f);
+			shanyungSkeleton->SetNodeWeight(shanyungRifleCrouchBlendSpace, 0.0f);
+			shanyungSkeleton->UpdateAnimation(0.0f);
+			Transform chestIdle = shanyungSkeleton->GetBoneTransform(shanyungChestBone);
+			// Diagonally across the back with the muzzle over the right shoulder and the gun's side against the back
+			glm::vec3 barrel = glm::normalize(glm::vec3(-0.55f, 1.0f, 0.0f));
+			glm::vec3 gunSide = glm::vec3(0.0f, 0.0f, 1.0f);
+			Transform gunOnBack;
+			gunOnBack.rotation = glm::quat_cast(glm::mat3(gunSide, glm::cross(barrel, gunSide), barrel));
+			gunOnBack.position = chestIdle.position + glm::vec3(0.0f, 0.07f, -0.13f) - barrel * 0.25f;
+			gunBackOffset = chestIdle.Inverse();
+			gunBackOffset.Apply(gunOnBack);
+			gunBackEuler = glm::degrees(glm::eulerAngles(gunBackOffset.rotation));
+
+			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 0.0f);
+			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, 1.0f);
+			shanyungSkeleton->UpdateAnimation(0.0f);
+			leftHandRotInGun = shanyungSkeleton->GetBoneTransform(shanyungLeftHandBone).rotation;
+			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 1.0f);
+			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, 0.0f);
+		}
+		{
+			crosshair = scene.CreateEntity();
+			crosshair.AddComponent<ScreenCoordinates>().origin = { 0.5f, 0.5f };
+			int svgId = SvgImporter::Load("assets/examples/crosshair.svg");
+			if (svgId > -1)
+				SvgImporter::GenerateVectorGraphic(svgId, crosshairGraphic);
+			VectorImage& vi = crosshair.AddComponent<VectorImage>(&crosshairGraphic);
+			vi.scale = CROSSHAIR_SCALE;
+			vi.alignmentH = ALIGNMENT_CENTER;
+			vi.alignmentV = ALIGNMENT_CENTER;
+			crosshair.SetEnabled(false);
 		}
 		{
 			fox = scene.CreateEntity();
@@ -733,7 +1004,11 @@ namespace sf
 		scene.DestroyEntity(cameraObject);
 		scene.DestroyEntity(shanyung);
 		scene.DestroyEntity(fox);
+		scene.DestroyEntity(gun);
+		scene.DestroyEntity(crosshair);
 		terrain.Destroy(scene);
+
+		delete gunMesh;
 
 		delete shanyungMesh;
 		delete shanyungSkeleton;
@@ -762,7 +1037,7 @@ namespace sf
 
 		if (shanyung.IsEnabled())
 		{
-			shanyungIsAiming = Input::MouseButton(1);
+			shanyungIsAiming = forceAim || Input::MouseButton(1);
 
 			if (shanyungIsAiming)
 			{
@@ -909,6 +1184,7 @@ namespace sf
 			// Renderer::Debug::AddLine(shanyungAimCameraPosition, shanyungAimCameraPosition + glm::vec3(0.0f, 0.2f, 0.0f), glm::vec3(0.0f, 0.0f, 0.0f));
 
 			UpdateCamera(deltaTime, shanyung, GIMBAL_OFFSET_SHANYUNG);
+			UpdateShanyungGun(deltaTime);
 		}
 		else if (fox.IsEnabled())
 		{
@@ -1016,6 +1292,14 @@ namespace sf
 
 			UpdateCamera(deltaTime, fox, GIMBAL_OFFSET_FOX);
 		}
+
+		for (int i = (int) tracers.size() - 1; i >= 0; i--)
+		{
+			Renderer::Debug::AddLine(tracers[i].from, tracers[i].to, glm::vec3(1.0f, 0.85f, 0.4f));
+			tracers[i].life -= deltaTime;
+			if (tracers[i].life <= 0.0f)
+				tracers.erase(tracers.begin() + i);
+		}
 	}
 
 	void Game::ImGuiCall()
@@ -1028,6 +1312,28 @@ namespace sf
 					SwitchCharacter();
 				if (ImGui::MenuItem("Fox", "Right/Left arrow", fox.IsEnabled()))
 					SwitchCharacter();
+				ImGui::EndMenu();
+			}
+			if (ImGui::BeginMenu("Gun"))
+			{
+				ImGui::MenuItem("Force aim", NULL, &forceAim);
+				ImGui::MenuItem("Show muzzle", NULL, &showMuzzle);
+				ImGui::Separator();
+				ImGui::TextDisabled("Gun space: X left, Y up, Z along the barrel");
+				ImGui::DragFloat3("Left hand", &leftHandPosInGun.x, 0.002f);
+				ImGui::MenuItem("Override right hand offset", NULL, &overrideRightHandOffset);
+				ImGui::BeginDisabled(!overrideRightHandOffset);
+				ImGui::DragFloat3("Right hand offset", &rightHandOffsetInGun.x, 0.002f);
+				ImGui::EndDisabled();
+				ImGui::DragFloat3("Muzzle", &gunMuzzle.x, 0.002f);
+				ImGui::Separator();
+				ImGui::DragFloat3("Gun in hand position", &gunInHandOffset.position.x, 0.002f);
+				if (ImGui::DragFloat3("Gun in hand rotation", &gunInHandEuler.x, 0.2f))
+					gunInHandOffset.rotation = glm::quat(glm::radians(gunInHandEuler));
+				ImGui::TextDisabled("Chest bone space");
+				ImGui::DragFloat3("Gun on back position", &gunBackOffset.position.x, 0.002f);
+				if (ImGui::DragFloat3("Gun on back rotation", &gunBackEuler.x, 0.2f))
+					gunBackOffset.rotation = glm::quat(glm::radians(gunBackEuler));
 				ImGui::EndMenu();
 			}
 			ImGui::EndMainMenuBar();

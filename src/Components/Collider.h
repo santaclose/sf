@@ -11,8 +11,6 @@ namespace sf
 		Capsule,
 		Box,
 		Mesh,
-		MeshBoundingAABB,
-		MeshBoundingSphere,
 	};
 
 	union ColliderData

@@ -12,7 +12,7 @@ namespace sf
 {
 	struct BoneData
 	{
-		const char* name;
+		const char* name = nullptr;
 		int32_t parent = -1;
 		Transform invModelTransform;
 	};

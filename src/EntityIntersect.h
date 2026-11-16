@@ -99,9 +99,8 @@ namespace sf::EntityIntersect {
 	{
 		const Collider& colliderA = a.GetComponent<Collider>();
 		const Collider& colliderB = b.GetComponent<Collider>();
-		// Mesh colliders also have a bounding sphere, so they're valid here too
-		assert(colliderA.mode == CollisionMode::MeshBoundingSphere || colliderA.mode == CollisionMode::Mesh);
-		assert(colliderB.mode == CollisionMode::MeshBoundingSphere || colliderB.mode == CollisionMode::Mesh);
+		assert(colliderA.mode == CollisionMode::Mesh);
+		assert(colliderB.mode == CollisionMode::Mesh);
 		Sphere worldSpaceA = colliderA.data.meshData->GetBoundingSphere().ApplyTransform(a.GetComponent<Transform>());
 		return Geometry::IntersectSphereSphere(worldSpaceA.ApplyTransform(b.GetComponent<Transform>().Inverse()), colliderB.data.meshData->GetBoundingSphere());
 	}

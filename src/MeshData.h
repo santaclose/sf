@@ -22,7 +22,7 @@ namespace sf {
 		uint8_t vertexCountPerPrimitive = 3;
 		bool usesExternalVertexBuffer = false;
 
-		AABB boundingAABB;
+		AAB boundingAAB;
 		Sphere boundingSphere;
 
 		MeshData() = default;
@@ -72,7 +72,7 @@ namespace sf {
 		}
 
 		void ComputeBoundingGeometry();
-		inline const AABB& GetBoundingAABB() const { return boundingAABB; }
+		inline const AAB& GetBoundingAAB() const { return boundingAAB; }
 		inline const Sphere& GetBoundingSphere() const { return boundingSphere; }
 
 		bool SaveToFile(const char* targetFile);

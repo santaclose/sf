@@ -50,7 +50,7 @@ namespace sf::Geometry
 		return a && b && c;
 	}
 
-	inline bool PointInAABB(
+	inline bool PointInAAB(
 		const glm::vec3& point,
 		const glm::vec3& boxMin, const glm::vec3& boxMax)
 	{

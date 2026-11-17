@@ -283,11 +283,11 @@ namespace sf::Geometry
 		return true;
 	}
 
-	inline bool IntersectAABBSegment(
+	inline bool IntersectAABSegment(
 		const glm::vec3& boxMin, const glm::vec3& boxMax,
 		const glm::vec3& segA, const glm::vec3& segB)
 	{
-		if (PointInAABB(segA, boxMin, boxMax) || PointInAABB(segB, boxMin, boxMax))
+		if (PointInAAB(segA, boxMin, boxMax) || PointInAAB(segB, boxMin, boxMax))
 			return true;
 
 		const glm::vec3* planePoints[6] = { &boxMin, &boxMin, &boxMin, &boxMax, &boxMax, &boxMax };
@@ -326,13 +326,13 @@ namespace sf::Geometry
 		return false;
 	}
 
-	inline bool IntersectAABBTriangle(
+	inline bool IntersectAABTriangle(
 		const glm::vec3& boxMin, const glm::vec3& boxMax,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC)
 	{
-		if (PointInAABB(triA, boxMin, boxMax) ||
-			PointInAABB(triB, boxMin, boxMax) ||
-			PointInAABB(triC, boxMin, boxMax))
+		if (PointInAAB(triA, boxMin, boxMax) ||
+			PointInAAB(triB, boxMin, boxMax) ||
+			PointInAAB(triC, boxMin, boxMax))
 			return true;
 
 		if (IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMin.y, boxMin.z), glm::vec3(boxMin.x, boxMin.y, boxMax.z)) ||
@@ -349,15 +349,15 @@ namespace sf::Geometry
 			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMin.y, boxMin.z), glm::vec3(boxMax.x, boxMax.y, boxMin.z)))
 			return true;
 
-		if (IntersectAABBSegment(boxMin, boxMax, triA, triB) ||
-			IntersectAABBSegment(boxMin, boxMax, triB, triC) ||
-			IntersectAABBSegment(boxMin, boxMax, triC, triA))
+		if (IntersectAABSegment(boxMin, boxMax, triA, triB) ||
+			IntersectAABSegment(boxMin, boxMax, triB, triC) ||
+			IntersectAABSegment(boxMin, boxMax, triC, triA))
 			return true;
 
 		return false;
 	}
 
-	inline bool IntersectAABBAnyBoxSegment(const glm::vec3& boxMin, const glm::vec3& boxMax, const Box& boxCol)
+	inline bool IntersectAABAnyBoxSegment(const glm::vec3& boxMin, const glm::vec3& boxMax, const Box& boxCol)
 	{
 		glm::vec3 edges[12][2];
 		edges[0][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
@@ -405,8 +405,8 @@ namespace sf::Geometry
 
 	inline bool IntersectBoxBox(const Box& boxA, const Box& boxB)
 	{
-		// Need to test both cases: AABB vs Box and Box vs AABB because AABB can be completely inside the box
-		// and IntersectAABBAnyBoxSegment will be false
+		// Need to test both cases: AAB vs Box and Box vs AAB because AAB can be completely inside the box
+		// and IntersectAABAnyBoxSegment will be false
 		glm::quat undoRotationQuatA = glm::conjugate(boxA.orientation);
 		glm::quat undoRotationQuatB = glm::conjugate(boxB.orientation);
 		Box bRelativeToA;
@@ -417,7 +417,7 @@ namespace sf::Geometry
 		aRelativeToB.size = boxA.size;
 		aRelativeToB.center = undoRotationQuatB * (boxA.center - boxB.center);
 		aRelativeToB.orientation = undoRotationQuatB * boxA.orientation;
-		return IntersectAABBAnyBoxSegment(-boxA.size * 0.5f, boxA.size * 0.5f, bRelativeToA) || IntersectAABBAnyBoxSegment(-boxB.size * 0.5f, boxB.size * 0.5f, aRelativeToB);
+		return IntersectAABAnyBoxSegment(-boxA.size * 0.5f, boxA.size * 0.5f, bRelativeToA) || IntersectAABAnyBoxSegment(-boxB.size * 0.5f, boxB.size * 0.5f, aRelativeToB);
 	}
 
 	inline bool IntersectTriangleTriangle(
@@ -443,7 +443,7 @@ namespace sf::Geometry
 
 		glm::vec3 boxMin = -box.size * 0.5f;
 		glm::vec3 boxMax = box.size * 0.5f;
-		return IntersectAABBTriangle(boxMin, boxMax, localTriA, localTriB, localTriC);
+		return IntersectAABTriangle(boxMin, boxMax, localTriA, localTriB, localTriC);
 	}
 	inline bool IntersectSphereBox(const Sphere& sphere, const Box& box)
 	{
@@ -464,10 +464,10 @@ namespace sf::Geometry
 		glm::vec3 boxMin = -box.size * 0.5f;
 		glm::vec3 boxMax = box.size * 0.5f;
 
-		glm::vec3 closestSegmentPoint, closestAABBPoint;
-		bool segmentIntersectsAABB;
-		ClosestPointsSegmentAABB(localCapsuleA, localCapsuleB, boxMin, boxMax, closestSegmentPoint, closestAABBPoint, segmentIntersectsAABB);
-		return segmentIntersectsAABB || glm::distance2(closestSegmentPoint, closestAABBPoint) <= (capsule.radius * capsule.radius);
+		glm::vec3 closestSegmentPoint, closestAABPoint;
+		bool segmentIntersectsAAB;
+		ClosestPointsSegmentAAB(localCapsuleA, localCapsuleB, boxMin, boxMax, closestSegmentPoint, closestAABPoint, segmentIntersectsAAB);
+		return segmentIntersectsAAB || glm::distance2(closestSegmentPoint, closestAABPoint) <= (capsule.radius * capsule.radius);
 	}
 	inline bool IntersectBoxMesh(const Box& box, const MeshData& meshData)
 	{

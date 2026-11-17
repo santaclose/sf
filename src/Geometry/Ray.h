@@ -101,12 +101,12 @@ namespace sf::Geometry
 		return true;
 	}
 
-	inline bool IntersectRayAABB(
+	inline bool IntersectRayAAB(
 		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
 		const glm::vec3& boxMin, const glm::vec3& boxMax,
 		RayHit* out = nullptr)
 	{
-		if (PointInAABB(rayOrigin, boxMin, boxMax))
+		if (PointInAAB(rayOrigin, boxMin, boxMax))
 		{
 			if (out != nullptr)
 				out->distance = 0.0f;

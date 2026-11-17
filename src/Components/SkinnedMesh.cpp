@@ -56,8 +56,8 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 	}
 
 	/* Bounding box containing every animation */
-	boundingAABB.min = glm::vec3(std::numeric_limits<float>::max());
-	boundingAABB.max = glm::vec3(-std::numeric_limits<float>::max());
+	boundingAAB.min = glm::vec3(std::numeric_limits<float>::max());
+	boundingAAB.max = glm::vec3(-std::numeric_limits<float>::max());
 	for (uint32_t i = 0; i < animations.size(); i++)
 	{
 		const Animation::SkeletalAnimation& anim = animations[i];
@@ -70,14 +70,14 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 			for (uint32_t vi = 0; vi < tempM.vertexCount; vi++)
 			{
 				const glm::vec3* vertexPos = tempM.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, vi);
-				boundingAABB.min = glm::min(boundingAABB.min, *vertexPos);
-				boundingAABB.max = glm::max(boundingAABB.max, *vertexPos);
+				boundingAAB.min = glm::min(boundingAAB.min, *vertexPos);
+				boundingAAB.max = glm::max(boundingAAB.max, *vertexPos);
 			}
 		}
 	}
 
 	/* Bounding sphere containing every animation */
-	boundingSphere.center = (boundingAABB.min + boundingAABB.max) * 0.5f;
+	boundingSphere.center = (boundingAAB.min + boundingAAB.max) * 0.5f;
 	float maxDistanceSq = 0.0f;
 	for (uint32_t i = 0; i < animations.size(); i++)
 	{

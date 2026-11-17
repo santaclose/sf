@@ -28,11 +28,11 @@ namespace sf {
 
 		void* CastRay(const glm::vec3& origin, const glm::vec3& direction, bool avoidEarlyCollision = true, float* out_t = nullptr) const;
 
-		inline glm::vec3 GetAABBMin() const
+		inline glm::vec3 GetAABMin() const
 		{
 			return offset;
 		}
-		inline glm::vec3 GetAABBMax() const
+		inline glm::vec3 GetAABMax() const
 		{
 			assert(voxelCountPerAxis.x > 0 && voxelCountPerAxis.y > 0 && voxelCountPerAxis.z > 0);
 			return offset + glm::vec3(voxelCountPerAxis.x * voxelSize, voxelCountPerAxis.y * voxelSize, voxelCountPerAxis.z * voxelSize);

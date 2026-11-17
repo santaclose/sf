@@ -94,16 +94,16 @@ void sf::MeshData::ChangeVertexBufferLayout(Buffer::Layout newLayout)
 
 void sf::MeshData::ComputeBoundingGeometry()
 {
-	boundingAABB.min = glm::vec3(std::numeric_limits<float>::max());
-	boundingAABB.max = glm::vec3(-std::numeric_limits<float>::max());
+	boundingAAB.min = glm::vec3(std::numeric_limits<float>::max());
+	boundingAAB.max = glm::vec3(-std::numeric_limits<float>::max());
 	for (uint32_t i = 0; i < vertexCount; i++)
 	{
 		const glm::vec3* vertexPos = ReadVertexComponent<glm::vec3>(Buffer::Component::Position, i);
-		boundingAABB.min = glm::min(boundingAABB.min, *vertexPos);
-		boundingAABB.max = glm::max(boundingAABB.max, *vertexPos);
+		boundingAAB.min = glm::min(boundingAAB.min, *vertexPos);
+		boundingAAB.max = glm::max(boundingAAB.max, *vertexPos);
 	}
 
-	boundingSphere.center = (boundingAABB.min + boundingAABB.max) * 0.5f;
+	boundingSphere.center = (boundingAAB.min + boundingAAB.max) * 0.5f;
 	float maxDistanceSq = 0.0f;
 	for (uint32_t i = 0; i < vertexCount; i++)
 	{

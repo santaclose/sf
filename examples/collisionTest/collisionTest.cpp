@@ -58,7 +58,7 @@ namespace sf
 			PointBoxClosestPoint,
 			LineLineClosestPoints,
 			LineTriangleClosestPoints,
-			LineAABBClosestPoints,
+			LineAABClosestPoints,
 			LineTriangleIntersection,
 			CircleCircleIntersection,
 			SphereSphereIntersection,
@@ -77,8 +77,8 @@ namespace sf
 		};
 		TestCase currentTestCase;
 
-		glm::vec3 aabbMin;
-		glm::vec3 aabbMax;
+		glm::vec3 aabMin;
+		glm::vec3 aabMax;
 
 		Scene scene;
 		ExampleViewer viewer;
@@ -161,10 +161,10 @@ namespace sf
 					}
 					break;
 				}
-				case TestCase::LineAABBClosestPoints:
+				case TestCase::LineAABClosestPoints:
 				{
-					aabbMin = glm::vec3(-0.5f, -0.5f, -0.5f);
-					aabbMax = glm::vec3(+0.5f, +0.5f, +0.5f);
+					aabMin = glm::vec3(-0.5f, -0.5f, -0.5f);
+					aabMax = glm::vec3(+0.5f, +0.5f, +0.5f);
 					for (int i = 0; i < MAX_TEST_COUNT; i++)
 					{
 						lines[i * 2] = Random::UnitVec3();
@@ -492,11 +492,11 @@ namespace sf
 
 	void Game::Initialize(int argc, char** argv)
 	{
-		currentTestCase = TestCase::LineAABBClosestPoints;
+		currentTestCase = TestCase::LineAABClosestPoints;
 		testCount = MAX_TEST_COUNT;
 
-		aabbMin = glm::vec3(-1.0f, 0.0f, 0.0f);
-		aabbMax = glm::vec3(-0.5f, 1.0f, 1.0f);
+		aabMin = glm::vec3(-1.0f, 0.0f, 0.0f);
+		aabMax = glm::vec3(-0.5f, 1.0f, 1.0f);
 
 		viewer.Initialize(scene);
 
@@ -618,39 +618,39 @@ namespace sf
 			}
 			return;
 		}
-		case TestCase::LineAABBClosestPoints:
+		case TestCase::LineAABClosestPoints:
 		{
-			Renderer::Debug::AddLine(aabbMin, glm::vec3(aabbMax.x, aabbMin.y, aabbMin.z), COLOR_BLUE);
-			Renderer::Debug::AddLine(aabbMin, glm::vec3(aabbMin.x, aabbMax.y, aabbMin.z), COLOR_BLUE);
-			Renderer::Debug::AddLine(aabbMin, glm::vec3(aabbMin.x, aabbMin.y, aabbMax.z), COLOR_BLUE);
-			Renderer::Debug::AddLine(aabbMax, glm::vec3(aabbMin.x, aabbMax.y, aabbMax.z), COLOR_BLUE);
-			Renderer::Debug::AddLine(aabbMax, glm::vec3(aabbMax.x, aabbMin.y, aabbMax.z), COLOR_BLUE);
-			Renderer::Debug::AddLine(aabbMax, glm::vec3(aabbMax.x, aabbMax.y, aabbMin.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMin, glm::vec3(aabMax.x, aabMin.y, aabMin.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMin, glm::vec3(aabMin.x, aabMax.y, aabMin.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMin, glm::vec3(aabMin.x, aabMin.y, aabMax.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMax, glm::vec3(aabMin.x, aabMax.y, aabMax.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMax, glm::vec3(aabMax.x, aabMin.y, aabMax.z), COLOR_BLUE);
+			Renderer::Debug::AddLine(aabMax, glm::vec3(aabMax.x, aabMax.y, aabMin.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMax.x, aabbMax.y, aabbMin.z),
-				glm::vec3(aabbMin.x, aabbMax.y, aabbMin.z), COLOR_BLUE);
+				glm::vec3(aabMax.x, aabMax.y, aabMin.z),
+				glm::vec3(aabMin.x, aabMax.y, aabMin.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMin.x, aabbMax.y, aabbMax.z),
-				glm::vec3(aabbMin.x, aabbMin.y, aabbMax.z), COLOR_BLUE);
+				glm::vec3(aabMin.x, aabMax.y, aabMax.z),
+				glm::vec3(aabMin.x, aabMin.y, aabMax.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMin.x, aabbMax.y, aabbMax.z),
-				glm::vec3(aabbMin.x, aabbMax.y, aabbMin.z), COLOR_BLUE);
+				glm::vec3(aabMin.x, aabMax.y, aabMax.z),
+				glm::vec3(aabMin.x, aabMax.y, aabMin.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMin.x, aabbMin.y, aabbMax.z),
-				glm::vec3(aabbMax.x, aabbMin.y, aabbMax.z), COLOR_BLUE);
+				glm::vec3(aabMin.x, aabMin.y, aabMax.z),
+				glm::vec3(aabMax.x, aabMin.y, aabMax.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMax.x, aabbMin.y, aabbMin.z),
-				glm::vec3(aabbMax.x, aabbMax.y, aabbMin.z), COLOR_BLUE);
+				glm::vec3(aabMax.x, aabMin.y, aabMin.z),
+				glm::vec3(aabMax.x, aabMax.y, aabMin.z), COLOR_BLUE);
 			Renderer::Debug::AddLine(
-				glm::vec3(aabbMax.x, aabbMin.y, aabbMin.z),
-				glm::vec3(aabbMax.x, aabbMin.y, aabbMax.z), COLOR_BLUE);
+				glm::vec3(aabMax.x, aabMin.y, aabMin.z),
+				glm::vec3(aabMax.x, aabMin.y, aabMax.z), COLOR_BLUE);
 			for (int i = 0; i < testCount; i++)
 			{
-				bool segmentIntersectsAABB;
-				glm::vec3 closestPointLine, closestPointAABB;
-				Geometry::ClosestPointsSegmentAABB(lines[i * 2], lines[i * 2 + 1], aabbMin, aabbMax, closestPointLine, closestPointAABB, segmentIntersectsAABB);
+				bool segmentIntersectsAAB;
+				glm::vec3 closestPointLine, closestPointAAB;
+				Geometry::ClosestPointsSegmentAAB(lines[i * 2], lines[i * 2 + 1], aabMin, aabMax, closestPointLine, closestPointAAB, segmentIntersectsAAB);
 				Renderer::Debug::AddLine(lines[i * 2], lines[i * 2 + 1], COLOR_LIGHT_BLUE);
-				Renderer::Debug::AddLine(closestPointLine, closestPointAABB, COLOR_RED);
+				Renderer::Debug::AddLine(closestPointLine, closestPointAAB, COLOR_RED);
 			}
 			return;
 		}
@@ -874,7 +874,7 @@ namespace sf
 				if (ImGui::MenuItem("PointBoxClosestPoint", NULL, currentTestCase == TestCase::PointBoxClosestPoint)) { currentTestCase = TestCase::PointBoxClosestPoint; GenerateShapesForCurrentCase(); }
 				if (ImGui::MenuItem("LineLineClosestPoints", NULL, currentTestCase == TestCase::LineLineClosestPoints)) { currentTestCase = TestCase::LineLineClosestPoints; GenerateShapesForCurrentCase(); }
 				if (ImGui::MenuItem("LineTriangleClosestPoints", NULL, currentTestCase == TestCase::LineTriangleClosestPoints)) { currentTestCase = TestCase::LineTriangleClosestPoints; GenerateShapesForCurrentCase(); }
-				if (ImGui::MenuItem("LineAABBClosestPoints", NULL, currentTestCase == TestCase::LineAABBClosestPoints)) { currentTestCase = TestCase::LineAABBClosestPoints; GenerateShapesForCurrentCase(); }
+				if (ImGui::MenuItem("LineAABClosestPoints", NULL, currentTestCase == TestCase::LineAABClosestPoints)) { currentTestCase = TestCase::LineAABClosestPoints; GenerateShapesForCurrentCase(); }
 				if (ImGui::MenuItem("LineTriangleIntersection", NULL, currentTestCase == TestCase::LineTriangleIntersection)) { currentTestCase = TestCase::LineTriangleIntersection; GenerateShapesForCurrentCase(); }
 				if (ImGui::MenuItem("CircleCircleIntersection", NULL, currentTestCase == TestCase::CircleCircleIntersection)) { currentTestCase = TestCase::CircleCircleIntersection; GenerateShapesForCurrentCase(); }
 				if (ImGui::MenuItem("SphereSphereIntersection", NULL, currentTestCase == TestCase::SphereSphereIntersection)) { currentTestCase = TestCase::SphereSphereIntersection; GenerateShapesForCurrentCase(); }

@@ -50,7 +50,7 @@ namespace sf::EntityIntersect {
 	{
 		const Collider& collider = entity.GetComponent<Collider>();
 		assert(collider.mode == CollisionMode::Mesh);
-		return collider.data.meshData->GetBoundingAABB().ApplyTransform(entity.GetComponent<Transform>());
+		return collider.data.meshData->GetBoundingAAB().ApplyTransform(entity.GetComponent<Transform>());
 	}
 
 	/* World space shape against a mesh entity, the shape is moved into the mesh's space instead of moving every vertex */
@@ -233,7 +233,7 @@ namespace sf::EntityIntersect {
 		if (!Geometry::IntersectSphereSphere(meshA.GetBoundingSphere(), meshB.GetBoundingSphere().ApplyTransform(bToA)))
 			return false;
 
-		const AABB& boundsA = meshA.GetBoundingAABB();
+		const AAB& boundsA = meshA.GetBoundingAAB();
 		for (uint32_t j = 0; j < meshB.indexCount; j += 3)
 		{
 			glm::vec3 b0 = bToA.ApplyToPoint(*meshB.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshB.indexBuffer[j + 0]));

@@ -26,7 +26,7 @@ void sf::VoxelVolumeData::BuildFromMesh(const MeshData& mesh, float voxelSize, B
 
 	this->voxelSize = voxelSize;
 
-	// compute mesh AABB
+	// compute mesh AAB
 	glm::vec3 minP = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, 0);
 	glm::vec3 maxP = minP;
 	for (int i = 1; i < mesh.vertexCount; i++)
@@ -189,15 +189,15 @@ void* sf::VoxelVolumeData::CastRay(const glm::vec3& origin, const glm::vec3& dir
 		dir.z > 0.0f ? 1 : -1
 	};
 
-	glm::vec3 bbmin = GetAABBMin();
-	glm::vec3 bbmax = GetAABBMax();
+	glm::vec3 bbmin = GetAABMin();
+	glm::vec3 bbmax = GetAABMax();
 
 	glm::uvec3 currentVoxel;
 	Geometry::RayHit rh;
-	if (!Geometry::IntersectRayAABB(origin, dir, bbmin, bbmax, &rh))
+	if (!Geometry::IntersectRayAAB(origin, dir, bbmin, bbmax, &rh))
 		return nullptr;
 
-	/* Origin was inside aabb */
+	/* Origin was inside aab */
 	if (rh.distance == 0.0f)
 	{
 		currentVoxel = {

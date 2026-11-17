@@ -43,9 +43,9 @@ namespace sf {
 			return lodGroup->sourceMesh;
 		}
 
-		inline const AABB& GetBoundingAABB() const
+		inline const AAB& GetBoundingAAB() const
 		{
-			return GetSourceMeshData()->GetBoundingAABB();
+			return GetSourceMeshData()->GetBoundingAAB();
 		}
 
 		inline const Sphere& GetBoundingSphere() const

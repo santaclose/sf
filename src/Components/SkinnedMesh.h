@@ -18,7 +18,7 @@ namespace sf {
 		std::vector<std::unordered_map<std::string, UniformData>> uniformOverrides;
 		bool usesLodGroup;
 
-		AABB boundingAABB;
+		AAB boundingAAB;
 		Sphere boundingSphere;
 
 		inline SkinnedMesh(const LODGroup* lodGroup, const SkeletonData* skeletonData, const Material* material = nullptr)
@@ -54,9 +54,9 @@ namespace sf {
 
 		void ComputeBoundingGeometry();
 
-		const AABB& GetBoundingAABB() const
+		const AAB& GetBoundingAAB() const
 		{
-			return boundingAABB;
+			return boundingAAB;
 		}
 
 		const Sphere& GetBoundingSphere() const

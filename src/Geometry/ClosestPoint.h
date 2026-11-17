@@ -76,7 +76,7 @@ namespace sf::Geometry
 		return triA + v * ab + w * ac;
 	}
 
-	inline glm::vec3 ClosestPointPointAABB(
+	inline glm::vec3 ClosestPointPointAAB(
 		const glm::vec3& point,
 		const glm::vec3& boxMin, const glm::vec3& boxMax)
 	{
@@ -204,10 +204,10 @@ namespace sf::Geometry
 		}
 	}
 
-	inline void ClosestPointsSegmentAABB(
+	inline void ClosestPointsSegmentAAB(
 		const glm::vec3& segA, const glm::vec3& segB,
 		const glm::vec3& boxMin, const glm::vec3& boxMax,
-		glm::vec3& outSegment, glm::vec3& outAABB, bool& intersects)
+		glm::vec3& outSegment, glm::vec3& outAAB, bool& intersects)
 	{		
 		// segA is closer to inner face
 		if (
@@ -218,7 +218,7 @@ namespace sf::Geometry
 			(segA.z > boxMax.z && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.y >= boxMin.y && segA.y <= boxMax.y && (segB.z - segA.z) > 0.0f) ||
 			(segA.z < boxMin.z && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.y >= boxMin.y && segA.y <= boxMax.y && (segB.z - segA.z) < 0.0f))
 		{
-			outAABB = glm::clamp(segA, boxMin, boxMax);
+			outAAB = glm::clamp(segA, boxMin, boxMax);
 			outSegment = segA;
 			intersects = false;
 		}
@@ -231,7 +231,7 @@ namespace sf::Geometry
 			(segB.z > boxMax.z && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.y >= boxMin.y && segB.y <= boxMax.y && (segA.z - segB.z) > 0.0f) ||
 			(segB.z < boxMin.z && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.y >= boxMin.y && segB.y <= boxMax.y && (segA.z - segB.z) < 0.0f))
 		{
-			outAABB = glm::clamp(segB, boxMin, boxMax);
+			outAAB = glm::clamp(segB, boxMin, boxMax);
 			outSegment = segB;
 			intersects = false;
 		}
@@ -249,26 +249,26 @@ namespace sf::Geometry
 			corners[6] = boxMax;
 			corners[7] = glm::vec3(boxMin.x, boxMax.y, boxMax.z);
 
-			glm::vec3 outAABBArray[12];
+			glm::vec3 outAABArray[12];
 			glm::vec3 outSegmentArray[12];
-			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[1], outSegmentArray[0], outAABBArray[0]);
-			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[2], outSegmentArray[1], outAABBArray[1]);
-			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[3], outSegmentArray[2], outAABBArray[2]);
-			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[0], outSegmentArray[3], outAABBArray[3]);
-			ClosestPointsSegmentSegment(segA, segB, corners[4], corners[5], outSegmentArray[4], outAABBArray[4]);
-			ClosestPointsSegmentSegment(segA, segB, corners[5], corners[6], outSegmentArray[5], outAABBArray[5]);
-			ClosestPointsSegmentSegment(segA, segB, corners[6], corners[7], outSegmentArray[6], outAABBArray[6]);
-			ClosestPointsSegmentSegment(segA, segB, corners[7], corners[4], outSegmentArray[7], outAABBArray[7]);
-			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[4], outSegmentArray[8], outAABBArray[8]);
-			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[5], outSegmentArray[9], outAABBArray[9]);
-			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[6], outSegmentArray[10], outAABBArray[10]);
-			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[7], outSegmentArray[11], outAABBArray[11]);
+			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[1], outSegmentArray[0], outAABArray[0]);
+			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[2], outSegmentArray[1], outAABArray[1]);
+			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[3], outSegmentArray[2], outAABArray[2]);
+			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[0], outSegmentArray[3], outAABArray[3]);
+			ClosestPointsSegmentSegment(segA, segB, corners[4], corners[5], outSegmentArray[4], outAABArray[4]);
+			ClosestPointsSegmentSegment(segA, segB, corners[5], corners[6], outSegmentArray[5], outAABArray[5]);
+			ClosestPointsSegmentSegment(segA, segB, corners[6], corners[7], outSegmentArray[6], outAABArray[6]);
+			ClosestPointsSegmentSegment(segA, segB, corners[7], corners[4], outSegmentArray[7], outAABArray[7]);
+			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[4], outSegmentArray[8], outAABArray[8]);
+			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[5], outSegmentArray[9], outAABArray[9]);
+			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[6], outSegmentArray[10], outAABArray[10]);
+			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[7], outSegmentArray[11], outAABArray[11]);
 
 			int closest = 0;
-			float distanceSquared = glm::distance2(outSegmentArray[0], outAABBArray[0]);
+			float distanceSquared = glm::distance2(outSegmentArray[0], outAABArray[0]);
 			for (int i = 1; i < 12; i++)
 			{
-				float d2 = glm::distance2(outSegmentArray[i], outAABBArray[i]);
+				float d2 = glm::distance2(outSegmentArray[i], outAABArray[i]);
 				if (d2 < distanceSquared)
 				{
 					closest = i;
@@ -276,7 +276,7 @@ namespace sf::Geometry
 				}
 			}
 
-			outAABB = outAABBArray[closest];
+			outAAB = outAABArray[closest];
 			outSegment = outSegmentArray[closest];
 			intersects = false;
 			for (int i = 0; i < 12; i++)

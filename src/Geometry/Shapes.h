@@ -48,7 +48,7 @@ namespace sf
 		}
 	};
 
-	struct AABB
+	struct AAB
 	{
 		glm::vec3 min = glm::vec3(-0.5f, -0.5f, -0.5f);
 		glm::vec3 max = glm::vec3(0.5f, 0.5f, 0.5f);

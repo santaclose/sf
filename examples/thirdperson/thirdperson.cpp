@@ -777,7 +777,7 @@ namespace sf
 
 					for (const BuildingData& h : houses)
 					{
-						if (EntityIntersect::MeshBoundingSpheres(h.entity, trees.back()))
+						if (EntityIntersect::MeshBoundingSphereMeshBoundingSphere(h.entity, trees.back()))
 							treeIsInAvailablePlace = false;
 					}
 				}
@@ -1123,7 +1123,7 @@ namespace sf
 			}
 			for (int i = 0; i < houseObjects.size(); i++)
 			{
-				if (EntityIntersect::CapsuleMesh(shanyung, houseObjects[i], 4, &outNCount, outCd))
+				if (EntityIntersect::CapsuleMeshBoundingBox(shanyung, houseObjects[i], 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{

@@ -180,8 +180,9 @@ namespace sf::Geometry
 		{
 			if (out != nullptr)
 			{
-				out->normalA = glm::normalize(b - a);
 				out->normalB = glm::normalize(glm::cross(triB - triA, triC - triB));
+				/* The segment goes through the triangle, there is no direction between the closest points */
+				out->normalA = dis2 > 1e-12f ? glm::normalize(b - a) : -out->normalB;
 				out->depth = capsule.radius - glm::sqrt(dis2);
 			}
 			return true;
@@ -480,5 +481,147 @@ namespace sf::Geometry
 				break;
 		}
 		return j < meshData.indexCount;
+	}
+
+	/* Corner i of ComputeBoxCorners, bit 0 is x, bit 1 is y and bit 2 is z.
+	Counter clockwise seen from outside, so the triangle normals point out of the box */
+	constexpr uint32_t BoxTriangles[12][3] = {
+		{ 0, 4, 6 }, { 0, 6, 2 }, // -x
+		{ 1, 3, 7 }, { 1, 7, 5 }, // +x
+		{ 0, 1, 5 }, { 0, 5, 4 }, // -y
+		{ 2, 6, 7 }, { 2, 7, 3 }, // +y
+		{ 0, 2, 3 }, { 0, 3, 1 }, // -z
+		{ 4, 5, 7 }, { 4, 7, 6 }, // +z
+	};
+
+	inline void ComputeBoxCorners(const Box& box, glm::vec3 outCorners[8])
+	{
+		for (uint32_t i = 0; i < 8; i++)
+		{
+			glm::vec3 unitCorner = glm::vec3((i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.5f : -0.5f);
+			outCorners[i] = box.center + box.orientation * (unitCorner * box.size);
+		}
+	}
+
+	/* For a sphere of radius radius centered at point, the contact pushes it out through the closest face */
+	inline bool PointInBox(const glm::vec3& point, const Box& box, float radius = 0.0f, ContactData* out = nullptr)
+	{
+		glm::vec3 halfSize = box.size * 0.5f;
+		glm::vec3 localPoint = glm::conjugate(box.orientation) * (point - box.center);
+		glm::vec3 distanceToFace = halfSize - glm::abs(localPoint);
+		if (distanceToFace.x <= 0.0f || distanceToFace.y <= 0.0f || distanceToFace.z <= 0.0f)
+			return false;
+		if (out != nullptr)
+		{
+			int axis = distanceToFace.x < distanceToFace.y ? (distanceToFace.x < distanceToFace.z ? 0 : 2) : (distanceToFace.y < distanceToFace.z ? 1 : 2);
+			glm::vec3 localNormal = glm::vec3(0.0f);
+			localNormal[axis] = localPoint[axis] < 0.0f ? -1.0f : 1.0f;
+			out->normalB = box.orientation * localNormal;
+			out->normalA = -out->normalB;
+			out->depth = distanceToFace[axis] + radius;
+		}
+		return true;
+	}
+
+	/* Runs triangleTest(a, b, c, ContactData*) on each box triangle, ContactData* is nullptr when outMax is 0 */
+	template<typename TriangleTest>
+	inline bool TestBoxTriangles(const Box& box, TriangleTest triangleTest, uint32_t outMax, uint32_t* outCount, ContactData* out)
+	{
+		glm::vec3 corners[8];
+		ComputeBoxCorners(box, corners);
+		if (outMax > 0)
+			*outCount = 0;
+		for (uint32_t i = 0; i < 12; i++)
+		{
+			const glm::vec3& a = corners[BoxTriangles[i][0]];
+			const glm::vec3& b = corners[BoxTriangles[i][1]];
+			const glm::vec3& c = corners[BoxTriangles[i][2]];
+			if (outMax == 0)
+			{
+				if (triangleTest(a, b, c, nullptr))
+					return true;
+			}
+			else
+			{
+				if (triangleTest(a, b, c, &out[*outCount]))
+				{
+					(*outCount)++;
+					if (*outCount == outMax)
+						return true;
+				}
+			}
+		}
+		if (outMax == 0)
+			return false;
+		else
+			return *outCount > 0;
+	}
+
+	/* The box as 12 triangles so contacts can be computed like for meshes */
+	inline bool IntersectSphereBoxTriangles(
+		const Sphere& sphere,
+		const Box& box,
+		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
+	{
+		if (!IntersectSphereSphere(sphere, Sphere{ box.center, glm::length(box.size) * 0.5f }))
+			return false;
+		/* With the center inside, triangle contacts would push the sphere further in, push it out through the closest face instead */
+		if (PointInBox(sphere.center, box, sphere.radius, outMax > 0 ? out : nullptr))
+		{
+			if (outMax > 0)
+				*outCount = 1;
+			return true;
+		}
+		return TestBoxTriangles(box, [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, ContactData* contact) {
+			return IntersectSphereTriangle(sphere, a, b, c, contact);
+		}, outMax, outCount, out);
+	}
+
+	inline bool IntersectCapsuleBoxTriangles(
+		const Capsule& capsule,
+		const Box& box,
+		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
+	{
+		if (!IntersectSphereCapsule(Sphere{ box.center, glm::length(box.size) * 0.5f }, capsule))
+			return false;
+		/* Like the sphere, an end inside the box pushes out through the closest face, the deeper end wins */
+		ContactData contactA, contactB;
+		bool insideA = PointInBox(capsule.centerA, box, capsule.radius, &contactA);
+		bool insideB = PointInBox(capsule.centerB, box, capsule.radius, &contactB);
+		if (insideA || insideB)
+		{
+			if (outMax > 0)
+			{
+				out[0] = insideA && (!insideB || contactA.depth > contactB.depth) ? contactA : contactB;
+				*outCount = 1;
+			}
+			return true;
+		}
+		return TestBoxTriangles(box, [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, ContactData* contact) {
+			return IntersectCapsuleTriangle(capsule, a, b, c, contact);
+		}, outMax, outCount, out);
+	}
+
+	inline bool IntersectBoxBoxTriangles(const Box& boxA, const Box& boxB)
+	{
+		if (!IntersectSphereSphere(Sphere{ boxA.center, glm::length(boxA.size) * 0.5f }, Sphere{ boxB.center, glm::length(boxB.size) * 0.5f }))
+			return false;
+		glm::vec3 cornersA[8], cornersB[8];
+		ComputeBoxCorners(boxA, cornersA);
+		ComputeBoxCorners(boxB, cornersB);
+		/* One box inside the other */
+		if (PointInBox(cornersA[0], boxB) || PointInBox(cornersB[0], boxA))
+			return true;
+		for (uint32_t i = 0; i < 12; i++)
+		{
+			for (uint32_t j = 0; j < 12; j++)
+			{
+				if (IntersectTriangleTriangle(
+					cornersA[BoxTriangles[i][0]], cornersA[BoxTriangles[i][1]], cornersA[BoxTriangles[i][2]],
+					cornersB[BoxTriangles[j][0]], cornersB[BoxTriangles[j][1]], cornersB[BoxTriangles[j][2]]))
+					return true;
+			}
+		}
+		return false;
 	}
 }

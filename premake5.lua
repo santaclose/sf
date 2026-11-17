@@ -78,9 +78,9 @@ project "sf"
 	files
 	{
 		-- one example project
-		"examples/billboards/**.h",
-		"examples/billboards/**.hpp",
-		"examples/billboards/**.cpp",
+		"examples/thirdperson/**.h",
+		"examples/thirdperson/**.hpp",
+		"examples/thirdperson/**.cpp",
 
 		"src/**.h",
 		"src/**.hpp",

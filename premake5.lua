@@ -157,6 +157,7 @@ project "sf"
 		{
 			"SF_PLATFORM_WINDOWS"
 		}
+		links { "ws2_32" }
 
 	filter "system:Unix"
 		system "linux"

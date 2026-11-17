@@ -4,6 +4,7 @@
 #include <Window.h>
 #include <Input.h>
 #include <Audio.h>
+#include <Network.h>
 #include <Game.h>
 
 #include <ImGuiController.h>
@@ -29,6 +30,7 @@ int main(int argc, char** argv)
 	sf::Window window = sf::Window(gameInitData);
 	sf::ImGuiController::Initialize(window, gameInitData);
 	sf::Audio::Initialize();
+	sf::Network::Initialize();
 
 	//-------------------//
 	sf::Game::Initialize(argc, argv);
@@ -69,6 +71,7 @@ int main(int argc, char** argv)
 	sf::Game::Terminate();
 	//-------------------//
 
+	sf::Network::Terminate();
 	sf::Audio::Terminate();
 
 	sf::ImGuiController::Terminate();

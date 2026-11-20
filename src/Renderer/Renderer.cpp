@@ -589,7 +589,7 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	glBufferSubData(GL_UNIFORM_BUFFER, offsetof(SharedGpuData, modelMatrix), sizeof(sharedGpuData.modelMatrix), &sharedGpuData.modelMatrix);
 
 	glBindBuffer(GL_SHADER_STORAGE_BUFFER, skeletonSsbos[mesh.skeletonData]);
-	glBufferData(GL_SHADER_STORAGE_BUFFER, mesh.skeletonData->GetBoneCount() * sizeof(glm::mat4), mesh.skeletonData->GetSkinMatrixBuffer(), GL_DYNAMIC_DRAW);
+	glBufferData(GL_SHADER_STORAGE_BUFFER, mesh.skeletonData->GetBoneCount() * sizeof(Transform), mesh.skeletonData->GetSkinningTransformBuffer(), GL_DYNAMIC_DRAW);
 
 	for (uint32_t i = 0; i < meshData->pieceCount; i++)
 	{

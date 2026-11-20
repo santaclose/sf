@@ -547,7 +547,7 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 		if (skeleton.GetBoneData(i).parent != -1)
 			newBoneData[targetBone].parent = boneRemapping[skeleton.GetBoneData(i).parent];
 	}
-	skeleton.core.skinningMatrices.resize(newBoneIndex);
+	skeleton.core.skinningTransforms.resize(newBoneIndex);
 	for (Animation::SkeletalAnimation& sa : skeleton.animations)
 	{
 		for (Animation::Channel& ch : sa.channels)

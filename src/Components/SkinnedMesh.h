@@ -91,5 +91,5 @@ namespace sf {
 		}
 	};
 
-	void ApplySkeleton(const glm::mat4* skinMatrixBuffer, const MeshData& inputMesh, MeshData& outputMesh);
+	void ApplySkeleton(const Transform* skinningTransformBuffer, const MeshData& inputMesh, MeshData& outputMesh);
 }

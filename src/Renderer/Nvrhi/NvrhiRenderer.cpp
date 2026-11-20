@@ -464,22 +464,22 @@ namespace sf::Renderer
 
 	nvrhi::IBindingSet* GetSkeletonBindingSet(const SkeletonData* skeletonData)
 	{
-		uint32_t byteSize = skeletonData->GetBoneCount() * sizeof(glm::mat4);
+		uint32_t byteSize = skeletonData->GetBoneCount() * sizeof(Transform);
 		SkeletonGpuData& skeletonGpuData = gpu->skeletons[skeletonData];
 		if (!skeletonGpuData.skinningBuffer || skeletonGpuData.skinningBuffer->getDesc().byteSize != byteSize)
 		{
 			nvrhi::IDevice* device = Nvrhi::GetDevice();
 			skeletonGpuData.skinningBuffer = device->createBuffer(nvrhi::BufferDesc()
 				.setByteSize(byteSize)
-				.setStructStride(sizeof(glm::mat4))
+				.setStructStride(sizeof(Transform))
 				.setInitialState(nvrhi::ResourceStates::ShaderResource)
 				.setKeepInitialState(true)
-				.setDebugName("Skinning matrices"));
+				.setDebugName("Skinning transforms"));
 			skeletonGpuData.rendererBindingSet = device->createBindingSet(nvrhi::BindingSetDesc()
 				.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, gpu->sharedBuffer))
 				.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(1, skeletonGpuData.skinningBuffer)), gpu->rendererLayout);
 		}
-		Nvrhi::GetCommandList()->writeBuffer(skeletonGpuData.skinningBuffer, skeletonData->GetSkinMatrixBuffer(), byteSize);
+		Nvrhi::GetCommandList()->writeBuffer(skeletonGpuData.skinningBuffer, skeletonData->GetSkinningTransformBuffer(), byteSize);
 		return skeletonGpuData.rendererBindingSet;
 	}
 

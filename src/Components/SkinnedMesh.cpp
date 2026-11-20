@@ -1,6 +1,6 @@
 #include "SkinnedMesh.h"
 
-void sf::ApplySkeleton(const glm::mat4* skinMatrixBuffer, const MeshData& inputMesh, MeshData& outputMesh)
+void sf::ApplySkeleton(const Transform* skinningTransformBuffer, const MeshData& inputMesh, MeshData& outputMesh)
 {
 	assert(inputMesh.vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneIndices) != nullptr);
 	assert(inputMesh.vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) != nullptr);
@@ -11,17 +11,31 @@ void sf::ApplySkeleton(const glm::mat4* skinMatrixBuffer, const MeshData& inputM
 		const glm::vec4* indices = inputMesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneIndices, i);
 		const glm::vec4* weights = inputMesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneWeights, i);
 
-		const glm::mat4* matA = &skinMatrixBuffer[(uint32_t) indices->x];
-		const glm::mat4* matB = &skinMatrixBuffer[(uint32_t) indices->y];
-		const glm::mat4* matC = &skinMatrixBuffer[(uint32_t) indices->z];
-		const glm::mat4* matD = &skinMatrixBuffer[(uint32_t) indices->w];
-
-		glm::mat4 skinMatrix = weights->x * *matA + weights->y * *matB + weights->z * *matC + weights->w * *matD;
+		/* Use dual quaternion skinning */
+		glm::quat real(0.0f, 0.0f, 0.0f, 0.0f);
+		glm::quat dual(0.0f, 0.0f, 0.0f, 0.0f);
+		float scale = 0.0f;
+		const glm::quat& firstRotation = skinningTransformBuffer[(uint32_t) indices->x].rotation;
+		for (uint32_t b = 0; b < 4; b++)
+		{
+			const Transform& bone = skinningTransformBuffer[(uint32_t) (*indices)[b]];
+			// q and -q are the same rotation, flip to the side of the first bone so they don't cancel out when added
+			glm::quat boneRotation = glm::dot(firstRotation, bone.rotation) < 0.0f ? -bone.rotation : bone.rotation;
+			real += (*weights)[b] * boneRotation;
+			dual += (*weights)[b] * 0.5f * (glm::quat(0.0f, bone.position) * boneRotation);
+			scale += (*weights)[b] * bone.scale;
+		}
+		float realLength = glm::length(real);
+		Transform blended;
+		blended.rotation = real / realLength;
+		glm::quat translation = 2.0f * (dual / realLength) * glm::conjugate(blended.rotation);
+		blended.position = glm::vec3(translation.x, translation.y, translation.z);
+		blended.scale = scale;
 
 		const glm::vec3* inPos = inputMesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, i);
 		glm::vec3* outPos = outputMesh.AccessVertexComponent<glm::vec3>(Buffer::Component::Position, i);
 
-		*outPos = skinMatrix * glm::vec4(inPos->x, inPos->y, inPos->z, 1.0f);
+		*outPos = blended.ApplyToPoint(*inPos);
 	}
 }
 
@@ -66,7 +80,7 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 			Animation::SampleToBones(anim, tempS.boneLocalTransforms.data(), kf);
 			tempS.PropagateLocalTransforms(nullptr, true);
 
-			ApplySkeleton(tempS.skinningMatrices.data(), *sourceMeshData, tempM);
+			ApplySkeleton(tempS.skinningTransforms.data(), *sourceMeshData, tempM);
 			for (uint32_t vi = 0; vi < tempM.vertexCount; vi++)
 			{
 				const glm::vec3* vertexPos = tempM.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, vi);
@@ -87,7 +101,7 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 			Animation::SampleToBones(anim, tempS.boneLocalTransforms.data(), kf);
 			tempS.PropagateLocalTransforms(nullptr, true);
 
-			ApplySkeleton(tempS.skinningMatrices.data(), *sourceMeshData, tempM);
+			ApplySkeleton(tempS.skinningTransforms.data(), *sourceMeshData, tempM);
 			for (uint32_t vi = 0; vi < tempM.vertexCount; vi++)
 			{
 				const glm::vec3* vertexPos = tempM.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, vi);

@@ -73,7 +73,7 @@ void sf::SkeletonCoreData::SolveTwoBoneIK(const TwoBoneIkData& ikData)
 	b_lr = b_lr * r1;
 }
 
-void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uint32_t, TwoBoneIkData>* ikMap, bool computeSkinningMatrices)
+void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uint32_t, TwoBoneIkData>* ikMap, bool computeSkinningTransforms)
 {
 	const TwoBoneIkData* nextIkLeafToRotateData = nullptr;
 	for (uint32_t i = 0; i < boneData.size(); i++)
@@ -102,11 +102,10 @@ void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uin
 			boneTransforms[i] = boneTransforms[currentBone->parent];
 			boneTransforms[i].Apply(boneLocalTransforms[i]);
 		}
-		if (computeSkinningMatrices)
+		if (computeSkinningTransforms)
 		{
-			Transform skinningTransform = boneTransforms[i];
-			skinningTransform.Apply(currentBone->invModelTransform);
-			skinningMatrices[i] = skinningTransform.ComputeMatrix();
+			skinningTransforms[i] = boneTransforms[i];
+			skinningTransforms[i].Apply(currentBone->invModelTransform);
 		}
 	}
 }

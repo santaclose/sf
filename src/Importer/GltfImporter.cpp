@@ -413,8 +413,8 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 
 	std::cout << "[GltfImporter] Generated skeleton with " << skeletonCore.boneData.size() << " bones\n";
 
-	/* Reserve space for skinning matrices */
-	skeletonCore.skinningMatrices.resize(skeletonCore.boneData.size());
+	/* Reserve space for skinning transforms */
+	skeletonCore.skinningTransforms.resize(skeletonCore.boneData.size());
 
 	/* Load animations */
 	for (tinygltf::Animation& anim : model.animations)

@@ -41,11 +41,11 @@ namespace sf
 		std::vector<BoneData> boneData;
 		std::vector<Transform> boneLocalTransforms;
 		std::vector<Transform> boneTransforms;
-		std::vector<glm::mat4> skinningMatrices;
+		std::vector<Transform> skinningTransforms;
 
 		void SolveTwoBoneIK(const TwoBoneIkData& ikData);
 		void RotateLeafIK(const TwoBoneIkData& ikData);
-		void PropagateLocalTransforms(const std::unordered_map<uint32_t, TwoBoneIkData>* ikMap = nullptr, bool computeSkinningMatrices = false);
+		void PropagateLocalTransforms(const std::unordered_map<uint32_t, TwoBoneIkData>* ikMap = nullptr, bool computeSkinningTransforms = false);
 	};
 
 	struct SkeletonData
@@ -67,7 +67,7 @@ namespace sf
 		inline const Transform& GetBoneTransform(uint32_t boneIndex) const { return core.boneTransforms[boneIndex]; }
 		inline const Transform& GetBoneLocalTransform(uint32_t boneIndex) const { return core.boneLocalTransforms[boneIndex]; }
 		inline const Transform& GetInverseModelTransform(uint32_t boneIndex) const { return core.boneData[boneIndex].invModelTransform; }
-		inline const glm::mat4* GetSkinMatrixBuffer() const { return core.skinningMatrices.data(); }
+		inline const Transform* GetSkinningTransformBuffer() const { return core.skinningTransforms.data(); }
 		inline const Transform* GetLocalTransformBuffer() const { return core.boneLocalTransforms.data(); }
 
 		inline bool GetAnimate() { return animate; }

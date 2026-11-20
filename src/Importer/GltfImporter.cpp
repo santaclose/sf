@@ -344,8 +344,14 @@ namespace sf::GltfImporter
 	{
 		if (node < 0)
 		{
+			/* No skeleton root given, start from every node without a parent, other nodes are reached through them */
+			std::vector<bool> isChild(model.nodes.size(), false);
+			for (const tinygltf::Node& n : model.nodes)
+				for (int child : n.children)
+					isChild[child] = true;
 			for (int node = 0; node < model.nodes.size(); node++)
-				GenerateSkeletonProcessNodes(model, node, skeletonCore, nodeToBone, parentBone);
+				if (!isChild[node])
+					GenerateSkeletonProcessNodes(model, node, skeletonCore, nodeToBone, parentBone);
 			return;
 		}
 

@@ -26,7 +26,7 @@ namespace sf {
 		static std::unordered_set<Scene*>& GetScenes();
 
 	private:
-		entt::registry m_Registry;
+		entt::registry registry;
 	};
 
 }

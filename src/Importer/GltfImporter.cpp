@@ -349,10 +349,10 @@ namespace sf::GltfImporter
 			return;
 		}
 
-		skeletonCore.m_boneData.emplace_back();
-		skeletonCore.m_boneLocalTransforms.emplace_back();
-		BoneData& currentBone = skeletonCore.m_boneData.back();
-		Transform& currentBoneTransform = skeletonCore.m_boneLocalTransforms.back();
+		skeletonCore.boneData.emplace_back();
+		skeletonCore.boneLocalTransforms.emplace_back();
+		BoneData& currentBone = skeletonCore.boneData.back();
+		Transform& currentBoneTransform = skeletonCore.boneLocalTransforms.back();
 
 		if (model.nodes[node].scale.size() == 3)
 			currentBoneTransform.SetScale(glm::vec3(model.nodes[node].scale[0], model.nodes[node].scale[1], model.nodes[node].scale[2]));
@@ -369,7 +369,7 @@ namespace sf::GltfImporter
 			currentBoneTransform = Transform::FromMatrix(tempmat);
 		}
 
-		int currentBoneIndex = skeletonCore.m_boneData.size() - 1;
+		int currentBoneIndex = skeletonCore.boneData.size() - 1;
 		nodeToBone[node] = currentBoneIndex;
 		currentBone.parent = parentBone;
 
@@ -389,13 +389,13 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 		return false;
 
 	skeleton.Destroy();
-	SkeletonCoreData& skeletonCore = skeleton.m_core;
+	SkeletonCoreData& skeletonCore = skeleton.core;
 
 	/* Generate skeleton */
 	int rootBoneNode = model.skins[index].skeleton;
 	nodeToBonePerModel[id] = std::unordered_map<uint32_t, uint32_t>();
 	GenerateSkeletonProcessNodes(model, rootBoneNode, skeletonCore, nodeToBonePerModel[id]);
-	skeletonCore.m_boneTransforms.resize(skeletonCore.m_boneLocalTransforms.size());
+	skeletonCore.boneTransforms.resize(skeletonCore.boneLocalTransforms.size());
 
 	/* Copy inverse model matrix for each bone */
 	std::vector<glm::mat4> invModelMatricesTemp;
@@ -406,23 +406,23 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 	memcpy(invModelMatricesTemp.data(), &buffer.data[accessor.byteOffset + bufferView.byteOffset], accessor.count * sizeof(glm::mat4));
 	for (size_t i = 0; i < model.skins[index].joints.size(); i++)
 	{
-		BoneData& targetBoneData = skeletonCore.m_boneData[nodeToBonePerModel[id][model.skins[index].joints[i]]];
+		BoneData& targetBoneData = skeletonCore.boneData[nodeToBonePerModel[id][model.skins[index].joints[i]]];
 		targetBoneData.invModelTransform = Transform::FromMatrix(invModelMatricesTemp[i]);
 		targetBoneData.name = model.nodes[model.skins[index].joints[i]].name.c_str();
 	}
 
-	std::cout << "[GltfImporter] Generated skeleton with " << skeletonCore.m_boneData.size() << " bones\n";
+	std::cout << "[GltfImporter] Generated skeleton with " << skeletonCore.boneData.size() << " bones\n";
 
 	/* Reserve space for skinning matrices */
-	skeletonCore.m_skinningMatrices.resize(skeletonCore.m_boneData.size());
+	skeletonCore.skinningMatrices.resize(skeletonCore.boneData.size());
 
 	/* Load animations */
 	for (tinygltf::Animation& anim : model.animations)
 	{
-		skeleton.m_animations.emplace_back();
-		Animation::SkeletalAnimation& skeletonAnimation = skeleton.m_animations.back();
+		skeleton.animations.emplace_back();
+		Animation::SkeletalAnimation& skeletonAnimation = skeleton.animations.back();
 		skeletonAnimation.name = anim.name.c_str();
-		skeleton.m_animationMap[skeletonAnimation.name] = (uint32_t) (skeleton.m_animations.size() - 1);
+		skeleton.animationMap[skeletonAnimation.name] = (uint32_t) (skeleton.animations.size() - 1);
 		std::cout << "[GltfImporter] Importing animation " << skeletonAnimation.name << std::endl;
 		for (auto& samp : anim.samplers)
 		{
@@ -519,6 +519,6 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 		std::cout << "[GltfImporter] Imported " << skeletonAnimation.samplers.size() << " samplers and " << skeletonAnimation.channels.size() << " channels\n";
 	}
 
-	std::cout << "[GltfImporter] Imported " << skeleton.m_animations.size() << " animations\n";
+	std::cout << "[GltfImporter] Imported " << skeleton.animations.size() << " animations\n";
 	return true;
 }

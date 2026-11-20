@@ -6,36 +6,36 @@
 void sf::SkeletonCoreData::RotateLeafIK(const TwoBoneIkData& ikData)
 {
 	uint32_t elbowBoneId = ikData.elbowBone;
-	const BoneData* elbowBone = &(m_boneData[elbowBoneId]);
+	const BoneData* elbowBone = &(boneData[elbowBoneId]);
 	uint32_t armBoneId = elbowBone->parent;
-	m_boneLocalTransforms[elbowBoneId].rotation = glm::inverse(m_boneTransforms[armBoneId].rotation) * *ikData.targetRotEntitySpace;
+	boneLocalTransforms[elbowBoneId].rotation = glm::inverse(boneTransforms[armBoneId].rotation) * *ikData.targetRotEntitySpace;
 }
 
 void sf::SkeletonCoreData::SolveTwoBoneIK(const TwoBoneIkData& ikData)
 {
 	uint32_t elbowBoneId = ikData.elbowBone;
-	const BoneData* elbowBone = &(m_boneData[elbowBoneId]);
+	const BoneData* elbowBone = &(boneData[elbowBoneId]);
 	uint32_t armBoneId = elbowBone->parent;
-	const BoneData* armBone = &(m_boneData[armBoneId]);
+	const BoneData* armBone = &(boneData[armBoneId]);
 	uint32_t shoulderBoneId = armBone->parent;
-	const BoneData* shoulderBone = &(m_boneData[shoulderBoneId]);
+	const BoneData* shoulderBone = &(boneData[shoulderBoneId]);
 	uint32_t shoulderParentBoneId = shoulderBone->parent;
 
 	assert(shoulderParentBoneId != ~0);
-	Transform temp = m_boneTransforms[shoulderParentBoneId];
-	temp.Apply(m_boneLocalTransforms[shoulderBoneId]);
+	Transform temp = boneTransforms[shoulderParentBoneId];
+	temp.Apply(boneLocalTransforms[shoulderBoneId]);
 	glm::vec3 a = temp.position;
 	glm::quat a_gr = temp.rotation;
-	temp.Apply(m_boneLocalTransforms[armBoneId]);
+	temp.Apply(boneLocalTransforms[armBoneId]);
 	glm::vec3 b = temp.position;
 	glm::quat b_gr = temp.rotation;
-	temp.Apply(m_boneLocalTransforms[elbowBoneId]);
+	temp.Apply(boneLocalTransforms[elbowBoneId]);
 	glm::vec3 c = temp.position;
 
 	assert(ikData.targetPosEntitySpace != nullptr);
 	glm::vec3 t = *ikData.targetPosEntitySpace;
-	glm::quat& a_lr = m_boneLocalTransforms[shoulderBoneId].rotation;
-	glm::quat& b_lr = m_boneLocalTransforms[armBoneId].rotation;
+	glm::quat& a_lr = boneLocalTransforms[shoulderBoneId].rotation;
+	glm::quat& b_lr = boneLocalTransforms[armBoneId].rotation;
 
 	float eps = 0.01f;
 	float lab = glm::length(b - a);
@@ -76,7 +76,7 @@ void sf::SkeletonCoreData::SolveTwoBoneIK(const TwoBoneIkData& ikData)
 void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uint32_t, TwoBoneIkData>* ikMap, bool computeSkinningMatrices)
 {
 	const TwoBoneIkData* nextIkLeafToRotateData = nullptr;
-	for (uint32_t i = 0; i < m_boneData.size(); i++)
+	for (uint32_t i = 0; i < boneData.size(); i++)
 	{
 		if (ikMap != nullptr)
 		{
@@ -94,19 +94,19 @@ void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uin
 			}
 		}
 
-		const BoneData* currentBone = &(m_boneData[i]);
+		const BoneData* currentBone = &(boneData[i]);
 		if (currentBone->parent < 0)
-			m_boneTransforms[i] = m_boneLocalTransforms[i];
+			boneTransforms[i] = boneLocalTransforms[i];
 		else
 		{
-			m_boneTransforms[i] = m_boneTransforms[currentBone->parent];
-			m_boneTransforms[i].Apply(m_boneLocalTransforms[i]);
+			boneTransforms[i] = boneTransforms[currentBone->parent];
+			boneTransforms[i].Apply(boneLocalTransforms[i]);
 		}
 		if (computeSkinningMatrices)
 		{
-			Transform skinningTransform = m_boneTransforms[i];
+			Transform skinningTransform = boneTransforms[i];
 			skinningTransform.Apply(currentBone->invModelTransform);
-			m_skinningMatrices[i] = skinningTransform.ComputeMatrix();
+			skinningMatrices[i] = skinningTransform.ComputeMatrix();
 		}
 	}
 }
@@ -114,103 +114,103 @@ void sf::SkeletonCoreData::PropagateLocalTransforms(const std::unordered_map<uin
 uint32_t sf::SkeletonData::AddNodeSingle(const char* animationName, float speed)
 {
 	uint32_t boneCount = GetBoneCount();
-	m_nodes.emplace_back();
-	m_nodes.back().single.type = Animation::NodeType::Single;
-	if (m_nodes.size() == 1)
-		m_nodes.back().single.weight = 1.0f;
-	m_nodes.back().single.timer = 0.0f;
-	m_nodes.back().single.animation = &m_animations[m_animationMap[animationName]];
-	m_nodes.back().single.speed = speed;
-	m_nodes.back().single.pose = new Transform[boneCount];
+	nodes.emplace_back();
+	nodes.back().single.type = Animation::NodeType::Single;
+	if (nodes.size() == 1)
+		nodes.back().single.weight = 1.0f;
+	nodes.back().single.timer = 0.0f;
+	nodes.back().single.animation = &animations[animationMap[animationName]];
+	nodes.back().single.speed = speed;
+	nodes.back().single.pose = new Transform[boneCount];
 	/* We need to memcpy because not all data comes from animation samplers */
-	memcpy(m_nodes.back().single.pose, GetLocalTransformBuffer(), boneCount * sizeof(Transform));
-	m_nodes.back().single.boneCount = boneCount;
-	return m_nodes.size() - 1;
+	memcpy(nodes.back().single.pose, GetLocalTransformBuffer(), boneCount * sizeof(Transform));
+	nodes.back().single.boneCount = boneCount;
+	return nodes.size() - 1;
 }
 
 uint32_t sf::SkeletonData::AddNodeBlendSpace1D(const std::vector<BlendSpacePoint1DCreateInfo>& points, float pos, float* weightsQuery)
 {
 	uint32_t boneCount = GetBoneCount();
-	m_nodes.emplace_back();
-	m_nodes.back().bs1d.type = Animation::NodeType::BlendSpace1D;
-	if (m_nodes.size() == 1)
-		m_nodes.back().bs1d.weight = 1.0f;
-	m_nodes.back().bs1d.timer = 0.0f;
-	m_nodes.back().bs1d.duration = -1.0f;
-	m_nodes.back().bs1d.prevFrameDuration = -1.0f;
+	nodes.emplace_back();
+	nodes.back().bs1d.type = Animation::NodeType::BlendSpace1D;
+	if (nodes.size() == 1)
+		nodes.back().bs1d.weight = 1.0f;
+	nodes.back().bs1d.timer = 0.0f;
+	nodes.back().bs1d.duration = -1.0f;
+	nodes.back().bs1d.prevFrameDuration = -1.0f;
 	Animation::BlendSpacePoint1D* blendSpacePoints = new Animation::BlendSpacePoint1D[points.size()];
-	m_nodes.back().bs1d.pointCount = points.size();
+	nodes.back().bs1d.pointCount = points.size();
 	for (int i = 0; i < points.size(); i++)
 	{
-		blendSpacePoints[i].animation = &m_animations[m_animationMap[points[i].animationName]];
+		blendSpacePoints[i].animation = &animations[animationMap[points[i].animationName]];
 		blendSpacePoints[i].pos = points[i].pos;
 		blendSpacePoints[i].speed = points[i].speed;
 		blendSpacePoints[i].pose = new Transform[boneCount];
 		/* We need to memcpy because not all data comes from animation samplers */
 		memcpy(blendSpacePoints[i].pose, GetLocalTransformBuffer(), boneCount * sizeof(Transform));
 	}
-	m_nodes.back().bs1d.points = blendSpacePoints;
-	m_nodes.back().bs1d.pos = pos;
-	m_nodes.back().bs1d.pose = new Transform[boneCount];
-	m_nodes.back().bs1d.boneCount = boneCount;
-	m_nodes.back().bs1d.weightsQuery = weightsQuery;
-	return m_nodes.size() - 1;
+	nodes.back().bs1d.points = blendSpacePoints;
+	nodes.back().bs1d.pos = pos;
+	nodes.back().bs1d.pose = new Transform[boneCount];
+	nodes.back().bs1d.boneCount = boneCount;
+	nodes.back().bs1d.weightsQuery = weightsQuery;
+	return nodes.size() - 1;
 }
 
 uint32_t sf::SkeletonData::AddNodeBlendSpace2D(const std::vector<BlendSpacePoint2DCreateInfo>& points, const glm::vec2& pos, float* weightsQuery)
 {
 	uint32_t boneCount = GetBoneCount();
-	m_nodes.emplace_back();
-	m_nodes.back().bs2d.type = Animation::NodeType::BlendSpace2D;
-	if (m_nodes.size() == 1)
-		m_nodes.back().bs2d.weight = 1.0f;
-	m_nodes.back().bs2d.timer = 0.0f;
-	m_nodes.back().bs2d.duration = -1.0f;
-	m_nodes.back().bs2d.prevFrameDuration = -1.0f;
+	nodes.emplace_back();
+	nodes.back().bs2d.type = Animation::NodeType::BlendSpace2D;
+	if (nodes.size() == 1)
+		nodes.back().bs2d.weight = 1.0f;
+	nodes.back().bs2d.timer = 0.0f;
+	nodes.back().bs2d.duration = -1.0f;
+	nodes.back().bs2d.prevFrameDuration = -1.0f;
 	Animation::BlendSpacePoint2D* blendSpacePoints = new Animation::BlendSpacePoint2D[points.size()];
-	m_nodes.back().bs2d.pointCount = points.size();
+	nodes.back().bs2d.pointCount = points.size();
 	for (int i = 0; i < points.size(); i++)
 	{
-		blendSpacePoints[i].animation = &m_animations[m_animationMap[points[i].animationName]];
+		blendSpacePoints[i].animation = &animations[animationMap[points[i].animationName]];
 		blendSpacePoints[i].pos = points[i].pos;
 		blendSpacePoints[i].speed = points[i].speed;
 		blendSpacePoints[i].pose = new Transform[boneCount];
 		/* We need to memcpy because not all data comes from animation samplers */
 		memcpy(blendSpacePoints[i].pose, GetLocalTransformBuffer(), boneCount * sizeof(Transform));
 	}
-	m_nodes.back().bs2d.points = blendSpacePoints;
-	m_nodes.back().bs2d.pos = pos;
-	m_nodes.back().bs2d.pose = new Transform[boneCount];
-	m_nodes.back().bs2d.boneCount = boneCount;
+	nodes.back().bs2d.points = blendSpacePoints;
+	nodes.back().bs2d.pos = pos;
+	nodes.back().bs2d.pose = new Transform[boneCount];
+	nodes.back().bs2d.boneCount = boneCount;
 	float* blendMatrix = new float[points.size() * points.size()];
 	Math::ComputePointWeightBlendMatrix2D(&blendSpacePoints[0].pos, points.size(), blendMatrix, sizeof(Animation::BlendSpacePoint2D));
-	m_nodes.back().bs2d.blendMatrix = blendMatrix;
-	m_nodes.back().bs2d.weightsQuery = weightsQuery;
-	return m_nodes.size() - 1;
+	nodes.back().bs2d.blendMatrix = blendMatrix;
+	nodes.back().bs2d.weightsQuery = weightsQuery;
+	return nodes.size() - 1;
 }
 
 void sf::SkeletonData::UpdateAnimation(float deltaTime)
 {
-	uint32_t nodeCount = m_nodes.size();
+	uint32_t nodeCount = nodes.size();
 	if (nodeCount == 0)
 		return;
 
 	// Update nodes
 	for (int i = 0; i < nodeCount; i++)
-		Animation::AdvanceNode(m_nodes[i], deltaTime);
+		Animation::AdvanceNode(nodes[i], deltaTime);
 
 	// Node blending
 	float* weights = (float*)alloca(sizeof(float) * nodeCount);
 	for (int j = 0; j < nodeCount; j++)
-		weights[j] = m_nodes[j].single.weight;
+		weights[j] = nodes[j].single.weight;
 
 	for (int i = 0; i < GetBoneCount(); i++)
 	{
 		if (nodeCount < 2)
 		{
-			m_core.m_boneLocalTransforms[i].position = m_nodes[0].single.pose[i].position;
-			m_core.m_boneLocalTransforms[i].rotation = m_nodes[0].single.pose[i].rotation;
-			m_core.m_boneLocalTransforms[i].scale = m_nodes[0].single.pose[i].scale;
+			core.boneLocalTransforms[i].position = nodes[0].single.pose[i].position;
+			core.boneLocalTransforms[i].rotation = nodes[0].single.pose[i].rotation;
+			core.boneLocalTransforms[i].scale = nodes[0].single.pose[i].scale;
 		}
 		else
 		{
@@ -219,17 +219,17 @@ void sf::SkeletonData::UpdateAnimation(float deltaTime)
 			float* inscale = (float*)alloca(sizeof(float) * nodeCount);
 			for (int j = 0; j < nodeCount; j++)
 			{
-				inpos[j] = m_nodes[j].single.pose[i].position;
-				inrot[j] = m_nodes[j].single.pose[i].rotation;
-				inscale[j] = m_nodes[j].single.pose[i].scale;
+				inpos[j] = nodes[j].single.pose[i].position;
+				inrot[j] = nodes[j].single.pose[i].rotation;
+				inscale[j] = nodes[j].single.pose[i].scale;
 			}
-			Math::WeightedBlend(inpos, weights, nodeCount, m_core.m_boneLocalTransforms[i].position);
-			Math::WeightedBlend(inrot, weights, nodeCount, m_core.m_boneLocalTransforms[i].rotation);
-			Math::WeightedBlend(inscale, weights, nodeCount, m_core.m_boneLocalTransforms[i].scale);
+			Math::WeightedBlend(inpos, weights, nodeCount, core.boneLocalTransforms[i].position);
+			Math::WeightedBlend(inrot, weights, nodeCount, core.boneLocalTransforms[i].rotation);
+			Math::WeightedBlend(inscale, weights, nodeCount, core.boneLocalTransforms[i].scale);
 		}
 	}
 
-	m_core.PropagateLocalTransforms(&m_ikData, true);
+	core.PropagateLocalTransforms(&ikData, true);
 }
 
 void sf::SkeletonData::Destroy()

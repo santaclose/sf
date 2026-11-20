@@ -5,7 +5,7 @@
 
 entt::registry& sf::Scene::GetRegistry()
 {
-	return m_Registry;
+	return registry;
 }
 
 sf::Scene::Scene()
@@ -22,14 +22,14 @@ sf::Scene::~Scene()
 
 sf::Entity sf::Scene::CreateEntity()
 {
-	Entity entity = { m_Registry.create(), this };
+	Entity entity = { registry.create(), this };
 	auto& base = entity.AddComponent<Base>(entity);
 	return entity;
 }
 
 void sf::Scene::DestroyEntity(Entity entity)
 {
-	m_Registry.destroy(entity);
+	registry.destroy(entity);
 }
 
 std::unordered_set<sf::Scene*>& sf::Scene::GetScenes()

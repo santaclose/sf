@@ -45,7 +45,7 @@ namespace sf::Network
 		int Receive(Address& from, void* buffer, uint32_t bufferSize);
 
 	private:
-		uint64_t m_Handle = ~0ull;
-		uint16_t m_Port = 0;
+		uint64_t handle = ~0ull;
+		uint16_t port = 0;
 	};
 }

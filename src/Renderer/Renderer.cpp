@@ -595,7 +595,7 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	{
 		GlMaterial* materialToUse = GetOrCreateMaterial(mesh.materials[i], meshData->vertexBufferLayout);
 		materialToUse->Bind(rendererUniformVector, &mesh.uniformOverrides[i]);
-		materialToUse->m_shader->SetUniform1i("animate", mesh.skeletonData->m_animate);
+		materialToUse->shader->SetUniform1i("animate", mesh.skeletonData->animate);
 
 		uint32_t drawStart, drawEnd;
 		meshData->GetPieceLimits(i, drawStart, drawEnd);
@@ -707,8 +707,8 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 	{
 		materialToUse->Bind(rendererUniformVector);
 
-		materialToUse->m_shader->SetUniform1f("PARTICLE_CYCLE_TIME", particleSystemData[&particleSystem].cycleCurrentTime);
-		materialToUse->m_shader->SetUniform1f("PARTICLE_LIFETIME", cycleTotalTime);
+		materialToUse->shader->SetUniform1f("PARTICLE_CYCLE_TIME", particleSystemData[&particleSystem].cycleCurrentTime);
+		materialToUse->shader->SetUniform1f("PARTICLE_LIFETIME", cycleTotalTime);
 
 		sharedGpuData.modelMatrix = transform.ComputeMatrix();
 		glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);

@@ -36,8 +36,8 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 	tempM.vertexBufferLayout = positionOnlyVertexLayout;
 	tempM.vertexCount = sourceMeshData->vertexCount;
 	tempM.vertexBuffer = new uint8_t[sizeof(glm::vec3) * sourceMeshData->vertexCount];
-	SkeletonCoreData tempS = skeletonData->m_core;
-	const std::vector<Animation::SkeletalAnimation>& animations = skeletonData->m_animations;
+	SkeletonCoreData tempS = skeletonData->core;
+	const std::vector<Animation::SkeletalAnimation>& animations = skeletonData->animations;
 
 	/* Get keyframes */
 	std::vector<std::unordered_set<float>> allKeyFrameTimesPerAnimation(animations.size());
@@ -63,10 +63,10 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 		const Animation::SkeletalAnimation& anim = animations[i];
 		for (float kf : allKeyFrameTimesPerAnimation[i])
 		{
-			Animation::SampleToBones(anim, tempS.m_boneLocalTransforms.data(), kf);
+			Animation::SampleToBones(anim, tempS.boneLocalTransforms.data(), kf);
 			tempS.PropagateLocalTransforms(nullptr, true);
 
-			ApplySkeleton(tempS.m_skinningMatrices.data(), *sourceMeshData, tempM);
+			ApplySkeleton(tempS.skinningMatrices.data(), *sourceMeshData, tempM);
 			for (uint32_t vi = 0; vi < tempM.vertexCount; vi++)
 			{
 				const glm::vec3* vertexPos = tempM.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, vi);
@@ -84,10 +84,10 @@ void sf::SkinnedMesh::ComputeBoundingGeometry()
 		const Animation::SkeletalAnimation& anim = animations[i];
 		for (float kf : allKeyFrameTimesPerAnimation[i])
 		{
-			Animation::SampleToBones(anim, tempS.m_boneLocalTransforms.data(), kf);
+			Animation::SampleToBones(anim, tempS.boneLocalTransforms.data(), kf);
 			tempS.PropagateLocalTransforms(nullptr, true);
 
-			ApplySkeleton(tempS.m_skinningMatrices.data(), *sourceMeshData, tempM);
+			ApplySkeleton(tempS.skinningMatrices.data(), *sourceMeshData, tempM);
 			for (uint32_t vi = 0; vi < tempM.vertexCount; vi++)
 			{
 				const glm::vec3* vertexPos = tempM.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, vi);

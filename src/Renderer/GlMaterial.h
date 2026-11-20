@@ -12,11 +12,11 @@ namespace sf {
 
 	struct GlMaterial
 	{
-		GlShader* m_shader = nullptr;
+		GlShader* shader = nullptr;
 	private:
-		const Material* m_material = nullptr;
-		std::unordered_map<const void*, GlTexture*> m_textures;
-		std::unordered_map<const void*, uint32_t> m_ssbos;
+		const Material* material = nullptr;
+		std::unordered_map<const void*, GlTexture*> textures;
+		std::unordered_map<const void*, uint32_t> ssbos;
 
 	public:
 		void Create(const Material* material, Buffer::Layout vertexBufferLayout);

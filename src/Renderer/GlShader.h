@@ -23,14 +23,14 @@ namespace sf {
 		friend ComputeShader;
 		friend GlMaterial;
 	private:
-		std::string m_vertFileName;
-		std::string m_tescFileName;
-		std::string m_teseFileName;
-		std::string m_fragFileName;
-		std::string m_taskFileName;
-		std::string m_meshFileName;
-		std::unordered_map<std::string, ShaderUniformData> m_uniformCache;
-		int m_textureIndexCounter = 0;
+		std::string vertFileName;
+		std::string tescFileName;
+		std::string teseFileName;
+		std::string fragFileName;
+		std::string taskFileName;
+		std::string meshFileName;
+		std::unordered_map<std::string, ShaderUniformData> uniformCache;
+		int textureIndexCounter = 0;
 	public:
 		uint32_t gl_id = -1;
 	private:

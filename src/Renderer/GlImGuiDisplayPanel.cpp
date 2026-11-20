@@ -23,34 +23,34 @@ void sf::ImGuiDisplayPanel::Create(const char* name, void (*drawFunction)(uint32
 	assert(drawFunction != nullptr);
 	GlFramebuffer* fbmsaa = nullptr;
 	GlFramebuffer* fb = nullptr;
-	m_name = name;
-	m_drawFunction = drawFunction;
-	m_includeDepth = includeDepth;
-	m_samples = samples;
-	assert(m_samples == 1 || m_samples == 2 || m_samples == 4 || m_samples == 8);
-	if (m_samples > 1)
+	this->name = name;
+	this->drawFunction = drawFunction;
+	this->includeDepth = includeDepth;
+	this->samples = samples;
+	assert(samples == 1 || samples == 2 || samples == 4 || samples == 8);
+	if (samples > 1)
 	{
 		fbmsaa = new GlFramebuffer();
-		m_gl_framebufferMSAA = (void*) fbmsaa;
-		fbmsaa->Create(0, 0, m_samples, m_includeDepth);
+		gl_framebufferMSAA = (void*) fbmsaa;
+		fbmsaa->Create(0, 0, samples, includeDepth);
 
-		m_framebufferMSAA.id = &fbmsaa->m_gl_id;
-		m_framebufferMSAA.size = &m_size;
-		m_framebufferMSAA.hasDepth = m_includeDepth;
+		framebufferMSAA.id = &fbmsaa->gl_id;
+		framebufferMSAA.size = &size;
+		framebufferMSAA.hasDepth = includeDepth;
 	}
 	fb = new GlFramebuffer();
-	m_gl_framebuffer = (void*) fb;
-	fb->Create(0, 0, 1, m_includeDepth);
+	gl_framebuffer = (void*) fb;
+	fb->Create(0, 0, 1, includeDepth);
 
-	m_framebuffer.id = &fb->m_gl_id;
-	m_framebuffer.size = &m_size;
-	m_framebuffer.hasDepth = m_includeDepth;
+	framebuffer.id = &fb->gl_id;
+	framebuffer.size = &size;
+	framebuffer.hasDepth = includeDepth;
 }
 
 void sf::ImGuiDisplayPanel::Delete()
 {
-	GlFramebuffer* fbmsaa = (GlFramebuffer*) m_gl_framebufferMSAA;
-	GlFramebuffer* fb = (GlFramebuffer*) m_gl_framebuffer;
+	GlFramebuffer* fbmsaa = (GlFramebuffer*) gl_framebufferMSAA;
+	GlFramebuffer* fb = (GlFramebuffer*) gl_framebuffer;
 	delete fb;
 	if (fbmsaa != nullptr)
 		delete fbmsaa;
@@ -58,11 +58,11 @@ void sf::ImGuiDisplayPanel::Delete()
 
 void sf::ImGuiDisplayPanel::ImGuiCall(const ImGuiIO& io, bool& cursorHover, uint32_t panelId, float deltaTime)
 {
-	GlFramebuffer* fbmsaa = (GlFramebuffer*) m_gl_framebufferMSAA;
-	GlFramebuffer* fb = (GlFramebuffer*) m_gl_framebuffer;
+	GlFramebuffer* fbmsaa = (GlFramebuffer*) gl_framebufferMSAA;
+	GlFramebuffer* fb = (GlFramebuffer*) gl_framebuffer;
 
 	cursorHover = false;
-	ImGui::Begin(m_name);
+	ImGui::Begin(name);
 
 	if (ImGui::IsMouseHoveringRect(
 			ImGui::GetWindowContentRegionMin() + ImGui::GetWindowPos(),
@@ -77,51 +77,51 @@ void sf::ImGuiDisplayPanel::ImGuiCall(const ImGuiIO& io, bool& cursorHover, uint
 		std::max(0, (int)avail.x),
 		std::max(0, (int)avail.y)
 	);
-	if (currentSize != m_size)
+	if (currentSize != size)
 	{
-		m_size = currentSize;
-		if (m_samples > 1)
-			fbmsaa->Resize(m_size.x, m_size.y);
-		fb->Resize(m_size.x, m_size.y);
+		size = currentSize;
+		if (samples > 1)
+			fbmsaa->Resize(size.x, size.y);
+		fb->Resize(size.x, size.y);
 	}
 
-	m_drawFunction(panelId, deltaTime);
-	if (m_samples > 1)
+	drawFunction(panelId, deltaTime);
+	if (samples > 1)
 	{
 		fbmsaa->Unbind();
 
 		fb->Bind(GL_DRAW_FRAMEBUFFER);
 		fbmsaa->Bind(GL_READ_FRAMEBUFFER);
-		glBlitFramebuffer(0, 0, m_size.x, m_size.y, 0, 0, m_size.x, m_size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glBlitFramebuffer(0, 0, size.x, size.y, 0, 0, size.x, size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 		fbmsaa->Unbind(GL_READ_FRAMEBUFFER);
 		fb->Unbind(GL_DRAW_FRAMEBUFFER);
 	}
 	else
 		fb->Unbind();
 	uint32_t textureID = fb->getColorAttachmentID();
-	ImVec2 sizeFloats = { (float) m_size.x, (float) m_size.y };
+	ImVec2 sizeFloats = { (float) size.x, (float) size.y };
 	ImGui::Image((void*)textureID, sizeFloats, ImVec2(0, 1), ImVec2(1, 0));
 	ImGui::End();
 }
 
 void sf::ImGuiDisplayPanel::SetSamples(uint32_t samples)
 {
-	GlFramebuffer* fbmsaa = (GlFramebuffer*) m_gl_framebufferMSAA;
+	GlFramebuffer* fbmsaa = (GlFramebuffer*) gl_framebufferMSAA;
 
-	m_samples = samples;
-	assert(m_samples == 1 || m_samples == 2 || m_samples == 4 || m_samples == 8);
-	if (m_samples > 1)
+	this->samples = samples;
+	assert(samples == 1 || samples == 2 || samples == 4 || samples == 8);
+	if (samples > 1)
 	{
 		if (fbmsaa == nullptr)
 		{
 			fbmsaa = new GlFramebuffer();
-			m_gl_framebufferMSAA = (void*) fbmsaa;
-			fbmsaa->Create(0, 0, m_samples, m_includeDepth);
+			gl_framebufferMSAA = (void*) fbmsaa;
+			fbmsaa->Create(0, 0, samples, includeDepth);
 
-			m_framebufferMSAA.id = &fbmsaa->m_gl_id;
-			m_framebufferMSAA.size = &m_size;
-			m_framebufferMSAA.hasDepth = m_includeDepth;
+			framebufferMSAA.id = &fbmsaa->gl_id;
+			framebufferMSAA.size = &size;
+			framebufferMSAA.hasDepth = includeDepth;
 		}
-		fbmsaa->SetSamples(m_samples);
+		fbmsaa->SetSamples(samples);
 	}
 }

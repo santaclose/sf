@@ -51,22 +51,22 @@ namespace sf::IblHelper
 		lutComputeShader.CreateComputeFromFile("assets/shaders/ibl/spbrdf.comp");
 
 		static constexpr int kBRDF_LUT_Size = 256;
-		Texture m_spBRDF_LUT = createTexture(GL_TEXTURE_2D, kBRDF_LUT_Size, kBRDF_LUT_Size, internalFormat, false);
-		glTextureParameteri(m_spBRDF_LUT.id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-		glTextureParameteri(m_spBRDF_LUT.id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+		Texture spBRDF_LUT = createTexture(GL_TEXTURE_2D, kBRDF_LUT_Size, kBRDF_LUT_Size, internalFormat, false);
+		glTextureParameteri(spBRDF_LUT.id, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+		glTextureParameteri(spBRDF_LUT.id, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
 		lutComputeShader.Bind();
-		glBindImageTexture(0, m_spBRDF_LUT.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, internalFormat);
-		glDispatchCompute(m_spBRDF_LUT.width / 32, m_spBRDF_LUT.height / 32, 1);
+		glBindImageTexture(0, spBRDF_LUT.id, 0, GL_FALSE, 0, GL_WRITE_ONLY, internalFormat);
+		glDispatchCompute(spBRDF_LUT.width / 32, spBRDF_LUT.height / 32, 1);
 		glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
-		lut.width = m_spBRDF_LUT.width;
-		lut.height = m_spBRDF_LUT.height;
+		lut.width = spBRDF_LUT.width;
+		lut.height = spBRDF_LUT.height;
 		lut.channelCount = 2;
 		lut.storageDataType = dataType;
 		if (lut.isInitialized)
 			glDeleteTextures(1, &lut.gl_id);
-		lut.gl_id = m_spBRDF_LUT.id;
+		lut.gl_id = spBRDF_LUT.id;
 		lut.isInitialized = true;
 	}
 
@@ -108,32 +108,32 @@ namespace sf::IblHelper
 		spmapComputeShader.CreateComputeFromFile("assets/shaders/ibl/spmap.comp");
 
 		static constexpr int kEnvMapSize = 1024;
-		Texture m_envTexture = createTexture(GL_TEXTURE_CUBE_MAP, kEnvMapSize, kEnvMapSize, internalFormat, true);
+		Texture envTexture = createTexture(GL_TEXTURE_CUBE_MAP, kEnvMapSize, kEnvMapSize, internalFormat, true);
 
 		// Copy 0th mipmap level into destination environment map.
 		glCopyImageSubData(environmentCubemap.gl_id, GL_TEXTURE_CUBE_MAP, 0, 0, 0, 0,
-			m_envTexture.id, GL_TEXTURE_CUBE_MAP, 0, 0, 0, 0,
-			m_envTexture.width, m_envTexture.height, 6);
+			envTexture.id, GL_TEXTURE_CUBE_MAP, 0, 0, 0, 0,
+			envTexture.width, envTexture.height, 6);
 
 		spmapComputeShader.Bind();
 		glBindTextureUnit(0, environmentCubemap.gl_id);
 
 		// Pre-filter rest of the mip chain.
-		const float deltaRoughness = 1.0f / glm::max(float(m_envTexture.levels - 1), 1.0f);
-		for (int level = 1, size = kEnvMapSize / 2; level <= m_envTexture.levels; ++level, size /= 2)
+		const float deltaRoughness = 1.0f / glm::max(float(envTexture.levels - 1), 1.0f);
+		for (int level = 1, size = kEnvMapSize / 2; level <= envTexture.levels; ++level, size /= 2)
 		{
 			const GLuint numGroups = glm::max(1, size / 32);
-			glBindImageTexture(0, m_envTexture.id, level, GL_TRUE, 0, GL_WRITE_ONLY, internalFormat);
+			glBindImageTexture(0, envTexture.id, level, GL_TRUE, 0, GL_WRITE_ONLY, internalFormat);
 			glProgramUniform1f(spmapComputeShader.gl_id, 0, level * deltaRoughness);
 			glDispatchCompute(numGroups, numGroups, 6);
 			glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 		}
 
-		prefilterCubemap.size = m_envTexture.width;
+		prefilterCubemap.size = envTexture.width;
 		prefilterCubemap.storageDataType = dataType;
 		if (prefilterCubemap.isInitialized)
 			glDeleteTextures(1, &prefilterCubemap.gl_id);
-		prefilterCubemap.gl_id = m_envTexture.id;
+		prefilterCubemap.gl_id = envTexture.id;
 		prefilterCubemap.isInitialized = true;
 	}
 	void IrradianceFromEnv(const GlCubemap& environmentCubemap, GlCubemap& irradianceCubemap, DataType dataType)
@@ -145,19 +145,19 @@ namespace sf::IblHelper
 		GlShader irmapComputeShader;
 		irmapComputeShader.CreateComputeFromFile("assets/shaders/ibl/irmap.comp");
 
-		Texture m_irmapTexture = createTexture(GL_TEXTURE_CUBE_MAP, kIrradianceMapSize, kIrradianceMapSize, internalFormat, false);
+		Texture irmapTexture = createTexture(GL_TEXTURE_CUBE_MAP, kIrradianceMapSize, kIrradianceMapSize, internalFormat, false);
 
 		irmapComputeShader.Bind();
 		glBindTextureUnit(0, environmentCubemap.gl_id);
-		glBindImageTexture(0, m_irmapTexture.id, 0, GL_TRUE, 0, GL_WRITE_ONLY, internalFormat);
-		glDispatchCompute(m_irmapTexture.width / 32, m_irmapTexture.height / 32, 6);
+		glBindImageTexture(0, irmapTexture.id, 0, GL_TRUE, 0, GL_WRITE_ONLY, internalFormat);
+		glDispatchCompute(irmapTexture.width / 32, irmapTexture.height / 32, 6);
 		glMemoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 
-		irradianceCubemap.size = m_irmapTexture.width;
+		irradianceCubemap.size = irmapTexture.width;
 		irradianceCubemap.storageDataType = dataType;
 		if (irradianceCubemap.isInitialized)
 			glDeleteTextures(1, &irradianceCubemap.gl_id);
-		irradianceCubemap.gl_id = m_irmapTexture.id;
+		irradianceCubemap.gl_id = irmapTexture.id;
 		irradianceCubemap.isInitialized = true;
 	}
 }

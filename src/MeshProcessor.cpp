@@ -446,7 +446,7 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->z);
 		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->w);
 	}
-	for (const Animation::SkeletalAnimation& sa : skeleton.m_animations)
+	for (const Animation::SkeletalAnimation& sa : skeleton.animations)
 	{
 		for (const Animation::Channel& ch : sa.channels)
 			bonesUsedByAnimation.insert(ch.bone);
@@ -547,25 +547,25 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 		if (skeleton.GetBoneData(i).parent != -1)
 			newBoneData[targetBone].parent = boneRemapping[skeleton.GetBoneData(i).parent];
 	}
-	skeleton.m_core.m_skinningMatrices.resize(newBoneIndex);
-	for (Animation::SkeletalAnimation& sa : skeleton.m_animations)
+	skeleton.core.skinningMatrices.resize(newBoneIndex);
+	for (Animation::SkeletalAnimation& sa : skeleton.animations)
 	{
 		for (Animation::Channel& ch : sa.channels)
 			ch.bone = boneRemapping[ch.bone];
 	}
-	for (Animation::Node& an : skeleton.m_nodes)
+	for (Animation::Node& an : skeleton.nodes)
 		an.single.boneCount = newBoneIndex;
 
 	std::unordered_map<uint32_t, TwoBoneIkData> newIkData;
-	for (const auto& [shoulderBone, data] : skeleton.m_ikData)
+	for (const auto& [shoulderBone, data] : skeleton.ikData)
 	{
 		newIkData[boneRemapping[shoulderBone]] = data;
 		newIkData[boneRemapping[shoulderBone]].elbowBone = boneRemapping[newIkData[boneRemapping[shoulderBone]].elbowBone];
 	}
-	skeleton.m_core.m_boneLocalTransforms = newBoneLocalTransforms;
-	skeleton.m_core.m_boneTransforms = newBoneTransforms;
-	skeleton.m_core.m_boneData = newBoneData;
-	skeleton.m_ikData = newIkData;
+	skeleton.core.boneLocalTransforms = newBoneLocalTransforms;
+	skeleton.core.boneTransforms = newBoneTransforms;
+	skeleton.core.boneData = newBoneData;
+	skeleton.ikData = newIkData;
 
 	// Update mesh
 	for (uint32_t i = 0; i < mesh.vertexCount; i++)
@@ -742,15 +742,15 @@ void sf::MeshProcessor::TransformSkeleton(SkeletonData& skeleton, const Transfor
 {
 	glm::mat4 transformMatrix = transform.ComputeMatrix();
 
-	Transform& blt = skeleton.m_core.m_boneLocalTransforms[0];
+	Transform& blt = skeleton.core.boneLocalTransforms[0];
 	Transform newBlt = transform;
 	newBlt.Apply(blt);
 	blt = newBlt;
 
-	for (BoneData& bd : skeleton.m_core.m_boneData)
+	for (BoneData& bd : skeleton.core.boneData)
 		bd.invModelTransform.Apply(transform.Inverse());
 
-	for (Animation::SkeletalAnimation& a : skeleton.m_animations)
+	for (Animation::SkeletalAnimation& a : skeleton.animations)
 	{
 		for (Animation::Channel& c : a.channels)
 		{

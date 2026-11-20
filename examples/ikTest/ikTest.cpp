@@ -117,8 +117,8 @@ namespace sf
 			GltfImporter::GenerateMeshData(gltfid, vertexLayout, humanMesh);
 			MeshProcessor::ComputeNormals(humanMesh);
 			SkinnedMesh& objectMesh = humanModel.AddComponent<SkinnedMesh>(&humanMesh, &humanSkeleton, &meshMaterial);
-			for (int i = 0; i < humanSkeleton.m_animations.size(); i++)
-				humanSkeleton.AddNodeSingle(humanSkeleton.m_animations[i].name);
+			for (int i = 0; i < humanSkeleton.animations.size(); i++)
+				humanSkeleton.AddNodeSingle(humanSkeleton.animations[i].name);
 			humanSkeleton.SetAnimate(true);
 		}
 

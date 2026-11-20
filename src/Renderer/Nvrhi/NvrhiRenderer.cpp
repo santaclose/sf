@@ -807,7 +807,7 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	nvrhi::IBindingSet* rendererBindingSet = GetSkeletonBindingSet(mesh.skeletonData);
 	sharedGpuData.modelMatrix = transform.ComputeMatrix();
 
-	int32_t animate = mesh.skeletonData->m_animate ? 1 : 0;
+	int32_t animate = mesh.skeletonData->animate ? 1 : 0;
 	for (uint32_t i = 0; i < meshData->pieceCount; i++)
 	{
 		NvrhiMaterial* materialToUse = GetOrCreateMaterial(mesh.materials[i], meshData->vertexBufferLayout);

@@ -153,8 +153,8 @@ namespace sf::Network
 		SockLen boundAddressSize = sizeof(boundAddress);
 		getsockname(handle, (sockaddr*)&boundAddress, &boundAddressSize);
 
-		m_Handle = (uint64_t)handle;
-		m_Port = ntohs(boundAddress.sin_port);
+		this->handle = (uint64_t)handle;
+		this->port = ntohs(boundAddress.sin_port);
 		return true;
 	}
 
@@ -162,19 +162,19 @@ namespace sf::Network
 	{
 		if (!IsOpen())
 			return;
-		SF_CLOSE_SOCKET((SocketHandle)m_Handle);
-		m_Handle = ~0ull;
-		m_Port = 0;
+		SF_CLOSE_SOCKET((SocketHandle)handle);
+		handle = ~0ull;
+		port = 0;
 	}
 
 	bool UdpSocket::IsOpen() const
 	{
-		return m_Handle != ~0ull;
+		return handle != ~0ull;
 	}
 
 	uint16_t UdpSocket::GetPort() const
 	{
-		return m_Port;
+		return port;
 	}
 
 	bool UdpSocket::EnableBroadcast()
@@ -182,7 +182,7 @@ namespace sf::Network
 		if (!IsOpen())
 			return false;
 		int enable = 1;
-		if (setsockopt((SocketHandle)m_Handle, SOL_SOCKET, SO_BROADCAST, (const char*)&enable, sizeof(enable)) != 0)
+		if (setsockopt((SocketHandle)handle, SOL_SOCKET, SO_BROADCAST, (const char*)&enable, sizeof(enable)) != 0)
 		{
 			printf("[Network] Failed to enable broadcast\n");
 			return false;
@@ -195,7 +195,7 @@ namespace sf::Network
 		if (!IsOpen())
 			return false;
 		sockaddr_in toAddress = ToSockAddr(to);
-		int sent = sendto((SocketHandle)m_Handle, (const char*)data, (int)size, 0, (sockaddr*)&toAddress, sizeof(toAddress));
+		int sent = sendto((SocketHandle)handle, (const char*)data, (int)size, 0, (sockaddr*)&toAddress, sizeof(toAddress));
 		return sent == (int)size;
 	}
 
@@ -207,7 +207,7 @@ namespace sf::Network
 		{
 			sockaddr_in fromAddress = {};
 			SockLen fromAddressSize = sizeof(fromAddress);
-			int received = recvfrom((SocketHandle)m_Handle, (char*)buffer, (int)bufferSize, 0, (sockaddr*)&fromAddress, &fromAddressSize);
+			int received = recvfrom((SocketHandle)handle, (char*)buffer, (int)bufferSize, 0, (sockaddr*)&fromAddress, &fromAddressSize);
 			if (received < 0)
 			{
 				/* An ICMP port unreachable error isn't a packet, skip it and keep reading */

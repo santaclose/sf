@@ -149,9 +149,9 @@ namespace sf
 			{
 				MeshProcessor::RemoveUnusedBones(*modelMesh, *modelSkeleton);
 				modelEntity.AddComponent<SkinnedMesh>(&lodGroup, modelSkeleton, &modelMaterial);
-				animNames.resize(modelSkeleton->m_animations.size());
-				for (int i = 0; i < modelSkeleton->m_animations.size(); i++)
-					animNames[i] = modelSkeleton->m_animations[i].name;
+				animNames.resize(modelSkeleton->animations.size());
+				for (int i = 0; i < modelSkeleton->animations.size(); i++)
+					animNames[i] = modelSkeleton->animations[i].name;
 			}
 			else
 			{
@@ -336,7 +336,7 @@ namespace sf
 
 			if (modelSkeleton != nullptr)
 			{
-				ImGui::Checkbox("Animate", &modelSkeleton->m_animate);
+				ImGui::Checkbox("Animate", &modelSkeleton->animate);
 
 				if (ImGui::CollapsingHeader("Add single animation node"))
 				{
@@ -348,20 +348,20 @@ namespace sf
 					ImGui::PopID();
 				}
 
-				ImGui::Text("Node count: %u", modelSkeleton->m_nodes.size());
+				ImGui::Text("Node count: %u", modelSkeleton->nodes.size());
 				if (ImGui::CollapsingHeader("Existing nodes"))
 				{
-					for (int i = 0; i < modelSkeleton->m_nodes.size(); i++)
+					for (int i = 0; i < modelSkeleton->nodes.size(); i++)
 					{
 						ImGui::PushID(i);
-						switch (modelSkeleton->m_nodes[i].single.type)
+						switch (modelSkeleton->nodes[i].single.type)
 						{
 						case Animation::NodeType::Single:
-							if (ImGui::CollapsingHeader(modelSkeleton->m_nodes[i].single.animation->name))
+							if (ImGui::CollapsingHeader(modelSkeleton->nodes[i].single.animation->name))
 							{
-								ImGui::Text("%s:", modelSkeleton->m_nodes[i].single.animation->name);
-								ImGui::DragFloat("Weight", &modelSkeleton->m_nodes[i].single.weight, 0.01f);
-								ImGui::DragFloat("Speed", &modelSkeleton->m_nodes[i].single.speed, 0.01f);
+								ImGui::Text("%s:", modelSkeleton->nodes[i].single.animation->name);
+								ImGui::DragFloat("Weight", &modelSkeleton->nodes[i].single.weight, 0.01f);
+								ImGui::DragFloat("Speed", &modelSkeleton->nodes[i].single.speed, 0.01f);
 							}
 							break;
 						}

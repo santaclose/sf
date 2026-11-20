@@ -341,7 +341,7 @@ namespace sf
 		{
 			Transform& e_t = shanyung.GetComponent<Transform>();
 			const Transform& camT = cameraObject.GetComponent<Transform>();
-			SkeletonCoreData& core = shanyungSkeleton->m_core;
+			SkeletonCoreData& core = shanyungSkeleton->core;
 			float w = shanyungAimingWeight;
 
 			if (!overrideRightHandOffset)
@@ -370,18 +370,18 @@ namespace sf
 			if (w > 0.01f)
 			{
 				// The character faces +Z, so aiming up is a negative rotation around X
-				glm::vec3 aimDir = glm::normalize(aimTargetEntitySpace - core.m_boneTransforms[shanyungRightHandBone].position);
+				glm::vec3 aimDir = glm::normalize(aimTargetEntitySpace - core.boneTransforms[shanyungRightHandBone].position);
 				float pitch = glm::clamp(glm::asin(glm::clamp(aimDir.y, -1.0f, 1.0f)), glm::radians(-70.0f), glm::radians(70.0f));
 				for (uint32_t i = 0; i < 3; i++)
 				{
-					glm::quat boneRot = core.m_boneTransforms[shanyungSpineBones[i]].rotation;
+					glm::quat boneRot = core.boneTransforms[shanyungSpineBones[i]].rotation;
 					glm::quat pitchRot = glm::angleAxis(-pitch * w / 3.0f, glm::vec3(1.0f, 0.0f, 0.0f));
-					core.m_boneLocalTransforms[shanyungSpineBones[i]].rotation *= glm::inverse(boneRot) * pitchRot * boneRot;
+					core.boneLocalTransforms[shanyungSpineBones[i]].rotation *= glm::inverse(boneRot) * pitchRot * boneRot;
 				}
 				core.PropagateLocalTransforms();
 
-				const Transform& rightHand = core.m_boneTransforms[shanyungRightHandBone];
-				const Transform& leftHand = core.m_boneTransforms[shanyungLeftHandBone];
+				const Transform& rightHand = core.boneTransforms[shanyungRightHandBone];
+				const Transform& leftHand = core.boneTransforms[shanyungLeftHandBone];
 				aimDir = glm::normalize(aimTargetEntitySpace - rightHand.position);
 				glm::quat aimRot = glm::quatLookAt(-aimDir, glm::vec3(0.0f, 1.0f, 0.0f));
 				glm::vec3 grip = rightHand.position + aimRot * rightHandOffsetInGun * w;
@@ -407,7 +407,7 @@ namespace sf
 			}
 			if (w <= 0.5f)
 			{
-				gunEntitySpace = core.m_boneTransforms[shanyungChestBone];
+				gunEntitySpace = core.boneTransforms[shanyungChestBone];
 				gunEntitySpace.Apply(gunBackOffset);
 				gunEntitySpace.scale = 1.0f;
 			}
@@ -1077,10 +1077,10 @@ namespace sf
 			shanyungRightHandBone = FindBone(*shanyungSkeleton, "hand_r");
 			shanyungLeftHandBone = FindBone(*shanyungSkeleton, "hand_l");
 			shanyungSkeleton->AddTwoBoneIkData(shanyungLeftHandBone, &leftHandIkPos, &leftHandIkRot);
-			shanyungLeftArmIk = shanyungSkeleton->m_ikData;
+			shanyungLeftArmIk = shanyungSkeleton->ikData;
 			shanyungSkeleton->AddTwoBoneIkData(shanyungRightHandBone, &rightHandIkPos, &rightHandIkRot);
-			shanyungBothArmsIk = std::move(shanyungSkeleton->m_ikData);
-			shanyungSkeleton->m_ikData.clear();
+			shanyungBothArmsIk = std::move(shanyungSkeleton->ikData);
+			shanyungSkeleton->ikData.clear();
 		}
 		{
 			// The raw model has the barrel along +X with the muzzle at the +X end and its right side facing +Z

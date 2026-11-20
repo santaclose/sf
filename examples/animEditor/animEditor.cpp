@@ -92,24 +92,24 @@ namespace sf
 			entity.AddComponent<SkinnedMesh>(md, sd, &modelMaterial);
 			if (isInputModel)
 			{
-				animNames.resize(sd->m_animations.size());
-				for (int i = 0; i < sd->m_animations.size(); i++)
-					animNames[i] = sd->m_animations[i].name;
+				animNames.resize(sd->animations.size());
+				for (int i = 0; i < sd->animations.size(); i++)
+					animNames[i] = sd->animations[i].name;
 				editorNodes.push_back(new RetargetNode());
 				RetargetNodeInitialize(RetargetNodeType::InputBones, *editorNodes.back());
-				editorNodes.back()->inputBones.localTransforms = &sd->m_core.m_boneLocalTransforms;
+				editorNodes.back()->inputBones.localTransforms = &sd->core.boneLocalTransforms;
 				editorNodes.back()->inputBones.boneNames = (const char**)calloc(sd->GetBoneCount(), sizeof(char*));
 				for (int i = 0; i < sd->GetBoneCount(); i++)
 					editorNodes.back()->inputBones.boneNames[i] = sd->GetBoneData(i).name;
 			}
 			else // is output model file
 			{
-				animNames.resize(sd->m_animations.size());
-				for (int i = 0; i < sd->m_animations.size(); i++)
-					animNames[i] = sd->m_animations[i].name;
+				animNames.resize(sd->animations.size());
+				for (int i = 0; i < sd->animations.size(); i++)
+					animNames[i] = sd->animations[i].name;
 				editorNodes.push_back(new RetargetNode());
 				RetargetNodeInitialize(RetargetNodeType::OutputBones, *editorNodes.back());
-				editorNodes.back()->outputBones.localTransforms = &sd->m_core.m_boneLocalTransforms;
+				editorNodes.back()->outputBones.localTransforms = &sd->core.boneLocalTransforms;
 				editorNodes.back()->outputBones.boneNames = (const char**)calloc(sd->GetBoneCount(), sizeof(char*));
 				editorNodes.back()->outputBones.inputPos = (const glm::vec3**)calloc(sd->GetBoneCount(), sizeof(glm::vec3*));
 				editorNodes.back()->outputBones.inputRot = (const glm::quat**)calloc(sd->GetBoneCount(), sizeof(glm::quat*));
@@ -207,7 +207,7 @@ namespace sf
 					ExecuteNodeAndDependants(i); // nodes with no dependencies
 
 			// update output skeleton
-			outputModelSkeleton->m_core.PropagateLocalTransforms(nullptr, true);
+			outputModelSkeleton->core.PropagateLocalTransforms(nullptr, true);
 		}
 	}
 
@@ -371,7 +371,7 @@ namespace sf
 			setPosition = ImGui::DragFloat3("Base position", &inputModelBaseTransform.position.x);
 			setRotation = ImGui::DragFloat3("Base rotation", &inputModelBaseRotHelper.x);
 			setScale = ImGui::DragFloat("Base scale", &inputModelBaseTransform.scale);
-			ImGui::Checkbox("Animate", &inputModelSkeleton->m_animate);
+			ImGui::Checkbox("Animate", &inputModelSkeleton->animate);
 			if (setRotation || setScale || setPosition)
 			{
 				inputModelBaseTransform.rotation = glm::quat(glm::radians(inputModelBaseRotHelper));
@@ -388,20 +388,20 @@ namespace sf
 				ImGui::PopID();
 			}
 
-			ImGui::Text("Node count: %u", inputModelSkeleton->m_nodes.size());
+			ImGui::Text("Node count: %u", inputModelSkeleton->nodes.size());
 			if (ImGui::CollapsingHeader("Existing nodes"))
 			{
-				for (int i = 0; i < inputModelSkeleton->m_nodes.size(); i++)
+				for (int i = 0; i < inputModelSkeleton->nodes.size(); i++)
 				{
 					ImGui::PushID(i);
-					switch (inputModelSkeleton->m_nodes[i].single.type)
+					switch (inputModelSkeleton->nodes[i].single.type)
 					{
 					case Animation::NodeType::Single:
-						if (ImGui::CollapsingHeader(inputModelSkeleton->m_nodes[i].single.animation->name))
+						if (ImGui::CollapsingHeader(inputModelSkeleton->nodes[i].single.animation->name))
 						{
-							ImGui::Text("%s:", inputModelSkeleton->m_nodes[i].single.animation->name);
-							ImGui::DragFloat("Weight", &inputModelSkeleton->m_nodes[i].single.weight, 0.01f);
-							ImGui::DragFloat("Speed", &inputModelSkeleton->m_nodes[i].single.speed, 0.01f);
+							ImGui::Text("%s:", inputModelSkeleton->nodes[i].single.animation->name);
+							ImGui::DragFloat("Weight", &inputModelSkeleton->nodes[i].single.weight, 0.01f);
+							ImGui::DragFloat("Speed", &inputModelSkeleton->nodes[i].single.speed, 0.01f);
 						}
 						break;
 					}
@@ -417,7 +417,7 @@ namespace sf
 			setPosition = ImGui::DragFloat3("Base position", &outputModelBaseTransform.position.x);
 			setRotation = ImGui::DragFloat3("Base rotation", &outputModelBaseRotHelper.x);
 			setScale = ImGui::DragFloat("Base scale", &outputModelBaseTransform.scale);
-			ImGui::Checkbox("Animate", &outputModelSkeleton->m_animate);
+			ImGui::Checkbox("Animate", &outputModelSkeleton->animate);
 			if (setRotation || setScale || setPosition)
 			{
 				outputModelBaseTransform.rotation = glm::quat(glm::radians(outputModelBaseRotHelper));
@@ -434,20 +434,20 @@ namespace sf
 				ImGui::PopID();
 			}
 
-			ImGui::Text("Node count: %u", outputModelSkeleton->m_nodes.size());
+			ImGui::Text("Node count: %u", outputModelSkeleton->nodes.size());
 			if (ImGui::CollapsingHeader("Existing nodes"))
 			{
-				for (int i = 0; i < outputModelSkeleton->m_nodes.size(); i++)
+				for (int i = 0; i < outputModelSkeleton->nodes.size(); i++)
 				{
 					ImGui::PushID(i);
-					switch (outputModelSkeleton->m_nodes[i].single.type)
+					switch (outputModelSkeleton->nodes[i].single.type)
 					{
 					case Animation::NodeType::Single:
-						if (ImGui::CollapsingHeader(outputModelSkeleton->m_nodes[i].single.animation->name))
+						if (ImGui::CollapsingHeader(outputModelSkeleton->nodes[i].single.animation->name))
 						{
-							ImGui::Text("%s:", outputModelSkeleton->m_nodes[i].single.animation->name);
-							ImGui::DragFloat("Weight", &outputModelSkeleton->m_nodes[i].single.weight, 0.01f);
-							ImGui::DragFloat("Speed", &outputModelSkeleton->m_nodes[i].single.speed, 0.01f);
+							ImGui::Text("%s:", outputModelSkeleton->nodes[i].single.animation->name);
+							ImGui::DragFloat("Weight", &outputModelSkeleton->nodes[i].single.weight, 0.01f);
+							ImGui::DragFloat("Speed", &outputModelSkeleton->nodes[i].single.speed, 0.01f);
 						}
 						break;
 					}

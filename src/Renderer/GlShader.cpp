@@ -84,26 +84,26 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	if (material.UsesMeshShader())
 	{
 		if (material.UsesTaskShader())
-			m_taskFileName = material.taskShaderFilePath + ".glsl";
-		m_meshFileName = material.meshShaderFilePath + ".glsl";
-		m_fragFileName = material.fragShaderFilePath + ".glsl";
+			taskFileName = material.taskShaderFilePath + ".glsl";
+		meshFileName = material.meshShaderFilePath + ".glsl";
+		fragFileName = material.fragShaderFilePath + ".glsl";
 		if (material.UsesTaskShader())
-			std::cout << "[GlShader] Creating shader from files: " << m_taskFileName << ", " << m_meshFileName + ", " << m_fragFileName << std::endl;
+			std::cout << "[GlShader] Creating shader from files: " << taskFileName << ", " << meshFileName + ", " << fragFileName << std::endl;
 		else
-			std::cout << "[GlShader] Creating shader from files: " << m_meshFileName + ", " << m_fragFileName << std::endl;
+			std::cout << "[GlShader] Creating shader from files: " << meshFileName + ", " << fragFileName << std::endl;
 		Delete();
 		std::ifstream ifs, ifs2, ifs3;
 		if (material.UsesTaskShader())
-			ifs = std::ifstream(m_taskFileName);
-		ifs2 = std::ifstream(m_meshFileName);
-		ifs3 = std::ifstream(m_fragFileName);
+			ifs = std::ifstream(taskFileName);
+		ifs2 = std::ifstream(meshFileName);
+		ifs3 = std::ifstream(fragFileName);
 		if (material.UsesTaskShader())
 			if (ifs.fail())
-				std::cout << "[GlShader] Could not read task shader file: " << m_taskFileName << std::endl;
+				std::cout << "[GlShader] Could not read task shader file: " << taskFileName << std::endl;
 		if (ifs2.fail())
-			std::cout << "[GlShader] Could not read mesh shader file: " << m_meshFileName << std::endl;
+			std::cout << "[GlShader] Could not read mesh shader file: " << meshFileName << std::endl;
 		if (ifs3.fail())
-			std::cout << "[GlShader] Could not read fragment shader file: " << m_fragFileName << std::endl;
+			std::cout << "[GlShader] Could not read fragment shader file: " << fragFileName << std::endl;
 		std::string taskShaderSource, meshShaderSource, fragShaderSource;
 		if (material.UsesTaskShader())
 			taskShaderSource = std::string((std::istreambuf_iterator<char>(ifs)),
@@ -155,37 +155,37 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 		glDeleteShader(fs);
 		return;
 	}
-	m_vertFileName = material.vertShaderFilePath + ".glsl";
+	vertFileName = material.vertShaderFilePath + ".glsl";
 	if (material.UsesTessellation())
 	{
-		m_tescFileName = material.tescShaderFilePath + ".glsl";
-		m_teseFileName = material.teseShaderFilePath + ".glsl";
+		tescFileName = material.tescShaderFilePath + ".glsl";
+		teseFileName = material.teseShaderFilePath + ".glsl";
 	}
-	m_fragFileName = material.fragShaderFilePath + ".glsl";
-	std::cout << "[GlShader] Creating shader from files: " << m_vertFileName << ", " << (material.UsesTessellation() ? m_tescFileName + ", " + m_teseFileName + ", " : "") << m_fragFileName << std::endl;
+	fragFileName = material.fragShaderFilePath + ".glsl";
+	std::cout << "[GlShader] Creating shader from files: " << vertFileName << ", " << (material.UsesTessellation() ? tescFileName + ", " + teseFileName + ", " : "") << fragFileName << std::endl;
 
 	Delete();
 
 	std::ifstream ifs, ifs2, ifs3, ifs4;
-	ifs = std::ifstream(m_vertFileName);
+	ifs = std::ifstream(vertFileName);
 	if (material.UsesTessellation())
 	{
-		ifs2 = std::ifstream(m_tescFileName);
-		ifs3 = std::ifstream(m_teseFileName);
+		ifs2 = std::ifstream(tescFileName);
+		ifs3 = std::ifstream(teseFileName);
 	}
-	ifs4 = std::ifstream(m_fragFileName);
+	ifs4 = std::ifstream(fragFileName);
 
 	if (ifs.fail())
-		std::cout << "[GlShader] Could not read vertex shader file: " << m_vertFileName << std::endl;
+		std::cout << "[GlShader] Could not read vertex shader file: " << vertFileName << std::endl;
 	if (material.UsesTessellation())
 	{
 		if (ifs2.fail())
-			std::cout << "[GlShader] Could not read tessellation control shader file: " << m_tescFileName << std::endl;
+			std::cout << "[GlShader] Could not read tessellation control shader file: " << tescFileName << std::endl;
 		if (ifs3.fail())
-			std::cout << "[GlShader] Could not read tessellation evaluation shader file: " << m_teseFileName << std::endl;
+			std::cout << "[GlShader] Could not read tessellation evaluation shader file: " << teseFileName << std::endl;
 	}
 	if (ifs4.fail())
-		std::cout << "[GlShader] Could not read fragment shader file: " << m_fragFileName << std::endl;
+		std::cout << "[GlShader] Could not read fragment shader file: " << fragFileName << std::endl;
 
 	std::string vertShaderSource, tescShaderSource, teseShaderSource, fragShaderSource;
 	vertShaderSource = std::string((std::istreambuf_iterator<char>(ifs)),
@@ -307,26 +307,26 @@ void sf::GlShader::Bind() const
 
 int sf::GlShader::GetUniformLocation(const std::string& name)
 {
-	if (m_uniformCache.find(name) != m_uniformCache.end() && m_uniformCache[name].location != -1)
-		return m_uniformCache[name].location;
+	if (uniformCache.find(name) != uniformCache.end() && uniformCache[name].location != -1)
+		return uniformCache[name].location;
 
 	int location = glGetUniformLocation(gl_id, name.c_str());
 	if (location == -1)
-		std::cout << "[GlShader] Could not get uniform location for '" << name << "' in shader " << m_vertFileName << "-" << m_fragFileName << std::endl;
+		std::cout << "[GlShader] Could not get uniform location for '" << name << "' in shader " << vertFileName << "-" << fragFileName << std::endl;
 
-	m_uniformCache[name].location = location;
+	uniformCache[name].location = location;
 	return location;
 }
 
 int sf::GlShader::GetOrAssignTextureIndex(const std::string& name)
 {
-	if (m_uniformCache[name].textureIndex != -1)
+	if (uniformCache[name].textureIndex != -1)
 	{
-		return m_uniformCache[name].textureIndex;
+		return uniformCache[name].textureIndex;
 	}
-	m_uniformCache[name].textureIndex = m_textureIndexCounter;
-	m_textureIndexCounter++;
-	return m_textureIndexCounter - 1;
+	uniformCache[name].textureIndex = textureIndexCounter;
+	textureIndexCounter++;
+	return textureIndexCounter - 1;
 }
 
 void sf::GlShader::SetUniformMatrix4fv(const std::string& name, const float* pointer, uint32_t number)

@@ -65,9 +65,9 @@ namespace sf
 
 		void AnimationChange(bool next)
 		{
-			currentAnimation[selectedModel] = Math::Mod(currentAnimation[selectedModel] + (next ? 1 : -1), skeletons[selectedModel].m_animations.size());
-			for (int i = 0; i < skeletons[selectedModel].m_nodes.size(); i++)
-				skeletons[selectedModel].m_nodes[i].single.weight = i == currentAnimation[selectedModel] ? 1.0f : 0.0f;
+			currentAnimation[selectedModel] = Math::Mod(currentAnimation[selectedModel] + (next ? 1 : -1), skeletons[selectedModel].animations.size());
+			for (int i = 0; i < skeletons[selectedModel].nodes.size(); i++)
+				skeletons[selectedModel].nodes[i].single.weight = i == currentAnimation[selectedModel] ? 1.0f : 0.0f;
 		}
 	}
 
@@ -115,8 +115,8 @@ namespace sf
 				MeshProcessor::TransformSkeleton(skeletons[0], foxImportTransform);
 			}
 			SkinnedMesh& objectMesh = galleryObjects.back().AddComponent<SkinnedMesh>(&(meshes[0]), &(skeletons[0]), &meshMaterial);
-			for (int i = 0; i < skeletons[0].m_animations.size(); i++)
-				skeletons[0].AddNodeSingle(skeletons[0].m_animations[i].name);
+			for (int i = 0; i < skeletons[0].animations.size(); i++)
+				skeletons[0].AddNodeSingle(skeletons[0].animations[i].name);
 			skeletons[0].SetAnimate(true);
 		}
 		{
@@ -136,8 +136,8 @@ namespace sf
 				MeshProcessor::TransformSkeleton(skeletons[1], brainStemImportTransform);
 			}
 			SkinnedMesh& objectMesh = galleryObjects.back().AddComponent<SkinnedMesh>(&(meshes[1]), &(skeletons[1]), &meshMaterial);
-			for (int i = 0; i < skeletons[1].m_animations.size(); i++)
-				skeletons[1].AddNodeSingle(skeletons[1].m_animations[i].name);
+			for (int i = 0; i < skeletons[1].animations.size(); i++)
+				skeletons[1].AddNodeSingle(skeletons[1].animations[i].name);
 			skeletons[1].SetAnimate(true);
 		}
 

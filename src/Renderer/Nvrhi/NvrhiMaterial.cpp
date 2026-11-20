@@ -46,10 +46,10 @@ namespace sf
 
 bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout)
 {
-	m_material = material;
-	assert(m_material != nullptr);
+	this->material = material;
+	assert(material != nullptr);
 	nvrhi::IDevice* device = Renderer::Nvrhi::GetDevice();
-	if (!Renderer::Nvrhi::CreateProgram(*m_material, vertexBufferLayout, m_program))
+	if (!Renderer::Nvrhi::CreateProgram(*material, vertexBufferLayout, program))
 		return false;
 
 	std::vector<nvrhi::VertexAttributeDesc> attributes;
@@ -64,14 +64,14 @@ bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBu
 			.setElementStride(layout.GetSize())
 			.setBufferIndex(0));
 	}
-	if (m_program.vertex)
-		m_inputLayout = device->createInputLayout(attributes.data(), (uint32_t) attributes.size(), m_program.vertex);
+	if (program.vertex)
+		inputLayout = device->createInputLayout(attributes.data(), (uint32_t) attributes.size(), program.vertex);
 
 	/* The uniform block is always bound so the descriptor set is never empty */
-	uint32_t uniformBufferSize = glm::max(16u, (m_program.uniformBlockSize + 15u) & ~15u);
-	m_uniformData = m_program.uniformDefaults;
-	m_uniformData.resize(uniformBufferSize, 0);
-	m_uniformBuffer = device->createBuffer(nvrhi::BufferDesc()
+	uint32_t uniformBufferSize = glm::max(16u, (program.uniformBlockSize + 15u) & ~15u);
+	uniformData = program.uniformDefaults;
+	uniformData.resize(uniformBufferSize, 0);
+	uniformBuffer = device->createBuffer(nvrhi::BufferDesc()
 		.setByteSize(uniformBufferSize)
 		.setIsConstantBuffer(true)
 		.setIsVolatile(true)
@@ -83,56 +83,56 @@ bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBu
 		.setRegisterSpaceAndDescriptorSet(Renderer::Nvrhi::MaterialDescriptorSet)
 		.setBindingOffsets(nvrhi::VulkanBindingOffsets().setShaderResourceOffset(0).setSamplerOffset(0).setConstantBufferOffset(0).setUnorderedAccessViewOffset(0))
 		.addItem(nvrhi::BindingLayoutItem::VolatileConstantBuffer(0));
-	for (const Renderer::Nvrhi::ShaderTexture& texture : m_program.textures)
+	for (const Renderer::Nvrhi::ShaderTexture& texture : program.textures)
 	{
 		materialLayoutDesc.addItem(nvrhi::BindingLayoutItem::Texture_SRV(texture.textureBinding));
 		materialLayoutDesc.addItem(nvrhi::BindingLayoutItem::Sampler(texture.samplerBinding));
 	}
-	m_materialLayout = device->createBindingLayout(materialLayoutDesc);
+	materialLayout = device->createBindingLayout(materialLayoutDesc);
 
-	if (m_material->buffers.size() > 0)
+	if (material->buffers.size() > 0)
 	{
 		nvrhi::BindingLayoutDesc bufferLayoutDesc;
 		bufferLayoutDesc.setVisibility(nvrhi::ShaderType::All)
 			.setRegisterSpaceAndDescriptorSet(Renderer::Nvrhi::MaterialBufferDescriptorSet)
 			.setBindingOffsets(nvrhi::VulkanBindingOffsets().setShaderResourceOffset(0).setSamplerOffset(0).setConstantBufferOffset(0).setUnorderedAccessViewOffset(0));
 		nvrhi::BindingSetDesc bufferSetDesc;
-		for (uint32_t i = 0; i < m_material->buffers.size(); i++)
+		for (uint32_t i = 0; i < material->buffers.size(); i++)
 		{
-			const MaterialBuffer& materialBuffer = m_material->buffers[i];
+			const MaterialBuffer& materialBuffer = material->buffers[i];
 			/* Buffers without data are not bound in OpenGL, Vulkan needs something there */
 			uint32_t byteSize = materialBuffer.pointer == nullptr ? 16u : glm::max(4u, materialBuffer.size);
-			m_buffers.push_back(device->createBuffer(nvrhi::BufferDesc()
+			buffers.push_back(device->createBuffer(nvrhi::BufferDesc()
 				.setByteSize(byteSize)
 				.setStructStride(4)
 				.setInitialState(nvrhi::ResourceStates::ShaderResource)
 				.setKeepInitialState(true)
 				.setDebugName(materialBuffer.name)));
 			if (materialBuffer.pointer != nullptr)
-				Renderer::Nvrhi::GetCommandList()->writeBuffer(m_buffers.back(), materialBuffer.pointer, materialBuffer.size);
+				Renderer::Nvrhi::GetCommandList()->writeBuffer(buffers.back(), materialBuffer.pointer, materialBuffer.size);
 			bufferLayoutDesc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(i));
-			bufferSetDesc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(i, m_buffers.back()));
+			bufferSetDesc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(i, buffers.back()));
 		}
-		m_bufferLayout = device->createBindingLayout(bufferLayoutDesc);
-		m_bufferBindingSet = device->createBindingSet(bufferSetDesc, m_bufferLayout);
+		bufferLayout = device->createBindingLayout(bufferLayoutDesc);
+		bufferBindingSet = device->createBindingSet(bufferSetDesc, bufferLayout);
 	}
 	return true;
 }
 
 void sf::NvrhiMaterial::Delete()
 {
-	m_pipelines.clear();
-	m_meshletPipelines.clear();
-	m_bindingSets.clear();
-	m_bufferBindingSet = nullptr;
-	m_buffers.clear();
-	m_textures.clear();
-	m_lastBoundTextures.clear();
-	m_uniformBuffer = nullptr;
-	m_materialLayout = nullptr;
-	m_bufferLayout = nullptr;
-	m_inputLayout = nullptr;
-	m_program = Renderer::Nvrhi::ShaderProgram();
+	pipelines.clear();
+	meshletPipelines.clear();
+	bindingSets.clear();
+	bufferBindingSet = nullptr;
+	buffers.clear();
+	textures.clear();
+	lastBoundTextures.clear();
+	uniformBuffer = nullptr;
+	materialLayout = nullptr;
+	bufferLayout = nullptr;
+	inputLayout = nullptr;
+	program = Renderer::Nvrhi::ShaderProgram();
 }
 
 nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::FramebufferInfo& framebufferInfo, bool depthTest, bool depthWrite,
@@ -140,9 +140,9 @@ nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::Framebuffer
 {
 	nvrhi::RenderState renderState;
 	nvrhi::RasterState& raster = renderState.rasterState;
-	raster.cullMode = m_material->isDoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
+	raster.cullMode = material->isDoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
 	raster.frontCounterClockwise = true; // OpenGL default winding
-	switch (m_material->drawMode)
+	switch (material->drawMode)
 	{
 	case MaterialDrawMode::Fill:
 		raster.fillMode = nvrhi::RasterFillMode::Solid;
@@ -174,9 +174,9 @@ nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::Framebuffer
 	}
 
 	nvrhi::BlendState& blend = renderState.blendState;
-	blend.alphaToCoverageEnable = m_material->usesAlphaToCoverage;
+	blend.alphaToCoverageEnable = material->usesAlphaToCoverage;
 	nvrhi::BlendState::RenderTarget& target = blend.targets[0];
-	switch (m_material->blendMode)
+	switch (material->blendMode)
 	{
 	case MaterialBlendMode::None:
 		target.blendEnable = false;
@@ -207,32 +207,32 @@ nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::Framebuffer
 
 nvrhi::BindingLayoutVector sf::NvrhiMaterial::GetBindingLayouts(nvrhi::IBindingLayout* rendererLayout) const
 {
-	nvrhi::BindingLayoutVector layouts = { rendererLayout, m_materialLayout };
-	if (m_bufferLayout)
-		layouts.push_back(m_bufferLayout);
+	nvrhi::BindingLayoutVector layouts = { rendererLayout, materialLayout };
+	if (bufferLayout)
+		layouts.push_back(bufferLayout);
 	return layouts;
 }
 
 nvrhi::IGraphicsPipeline* sf::NvrhiMaterial::GetPipeline(const nvrhi::FramebufferInfo& framebufferInfo, nvrhi::IBindingLayout* rendererLayout,
 	nvrhi::PrimitiveType primitiveType, bool depthTest, bool depthWrite, nvrhi::ComparisonFunc depthFunc, NvrhiStencilMode stencilMode)
 {
-	assert(m_program.vertex);
+	assert(program.vertex);
 	uint64_t key = ((uint64_t) framebufferInfo.colorFormats[0] << 40) | ((uint64_t) framebufferInfo.depthFormat << 24) |
 		((uint64_t) primitiveType << 16) | ((uint64_t) stencilMode << 14) | ((uint64_t) depthFunc << 10) | ((uint64_t) depthWrite << 9) | ((uint64_t) depthTest << 8) | framebufferInfo.sampleCount;
-	std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle>::iterator it = m_pipelines.find(key);
-	if (it != m_pipelines.end())
+	std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle>::iterator it = pipelines.find(key);
+	if (it != pipelines.end())
 		return it->second;
 
 	nvrhi::GraphicsPipelineDesc desc;
-	desc.VS = m_program.vertex;
-	desc.HS = m_program.tessControl;
-	desc.DS = m_program.tessEvaluation;
-	desc.PS = m_program.fragment;
-	desc.inputLayout = m_inputLayout;
-	if (m_material->UsesTessellation())
+	desc.VS = program.vertex;
+	desc.HS = program.tessControl;
+	desc.DS = program.tessEvaluation;
+	desc.PS = program.fragment;
+	desc.inputLayout = inputLayout;
+	if (material->UsesTessellation())
 	{
 		desc.primType = nvrhi::PrimitiveType::PatchList;
-		desc.patchControlPoints = m_material->tessPatchVertexCount;
+		desc.patchControlPoints = material->tessPatchVertexCount;
 	}
 	else
 		desc.primType = primitiveType;
@@ -240,50 +240,50 @@ nvrhi::IGraphicsPipeline* sf::NvrhiMaterial::GetPipeline(const nvrhi::Framebuffe
 	desc.renderState = CreateRenderState(framebufferInfo, depthTest, depthWrite, depthFunc, stencilMode);
 
 	nvrhi::GraphicsPipelineHandle pipeline = Renderer::Nvrhi::GetDevice()->createGraphicsPipeline(desc, framebufferInfo);
-	m_pipelines[key] = pipeline;
+	pipelines[key] = pipeline;
 	return pipeline;
 }
 
 nvrhi::IMeshletPipeline* sf::NvrhiMaterial::GetMeshletPipeline(const nvrhi::FramebufferInfo& framebufferInfo, nvrhi::IBindingLayout* rendererLayout,
 	NvrhiStencilMode stencilMode)
 {
-	assert(m_program.mesh);
+	assert(program.mesh);
 	uint64_t key = ((uint64_t) framebufferInfo.colorFormats[0] << 40) | ((uint64_t) framebufferInfo.depthFormat << 24) |
 		((uint64_t) stencilMode << 14) | framebufferInfo.sampleCount;
-	std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle>::iterator it = m_meshletPipelines.find(key);
-	if (it != m_meshletPipelines.end())
+	std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle>::iterator it = meshletPipelines.find(key);
+	if (it != meshletPipelines.end())
 		return it->second;
 
 	nvrhi::MeshletPipelineDesc desc;
-	desc.MS = m_program.mesh;
-	desc.PS = m_program.fragment;
+	desc.MS = program.mesh;
+	desc.PS = program.fragment;
 	desc.primType = nvrhi::PrimitiveType::TriangleList;
 	desc.bindingLayouts = GetBindingLayouts(rendererLayout);
 	desc.renderState = CreateRenderState(framebufferInfo, true, true, nvrhi::ComparisonFunc::Less, stencilMode);
 
 	nvrhi::MeshletPipelineHandle pipeline = Renderer::Nvrhi::GetDevice()->createMeshletPipeline(desc, framebufferInfo);
-	m_meshletPipelines[key] = pipeline;
+	meshletPipelines[key] = pipeline;
 	return pipeline;
 }
 
 void sf::NvrhiMaterial::SetUniform(const std::string& name, const float* values, uint32_t valueCount)
 {
-	std::unordered_map<std::string, Renderer::Nvrhi::ShaderUniform>::iterator uniform = m_program.uniforms.find(name);
-	if (uniform != m_program.uniforms.end())
-		Renderer::Nvrhi::WriteUniform(m_uniformData.data(), uniform->second, values, valueCount);
+	std::unordered_map<std::string, Renderer::Nvrhi::ShaderUniform>::iterator uniform = program.uniforms.find(name);
+	if (uniform != program.uniforms.end())
+		Renderer::Nvrhi::WriteUniform(uniformData.data(), uniform->second, values, valueCount);
 }
 
 void sf::NvrhiMaterial::SetUniform(const std::string& name, const int32_t* values, uint32_t valueCount)
 {
-	std::unordered_map<std::string, Renderer::Nvrhi::ShaderUniform>::iterator uniform = m_program.uniforms.find(name);
-	if (uniform != m_program.uniforms.end())
-		Renderer::Nvrhi::WriteUniform(m_uniformData.data(), uniform->second, values, valueCount);
+	std::unordered_map<std::string, Renderer::Nvrhi::ShaderUniform>::iterator uniform = program.uniforms.find(name);
+	if (uniform != program.uniforms.end())
+		Renderer::Nvrhi::WriteUniform(uniformData.data(), uniform->second, values, valueCount);
 }
 
 void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides)
 {
 	std::unordered_map<std::string, nvrhi::ITexture*> boundTextures;
-	for (const std::pair<const std::string, Uniform>& uniformPair : m_material->uniforms)
+	for (const std::pair<const std::string, Uniform>& uniformPair : material->uniforms)
 	{
 		const std::string& name = uniformPair.first;
 		Uniform unif = uniformPair.second;
@@ -294,17 +294,17 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 		case DataType::bitmap:
 			if (unif.data.p != nullptr)
 			{
-				nvrhi::TextureHandle& texture = m_textures[unif.data.p];
+				nvrhi::TextureHandle& texture = textures[unif.data.p];
 				if (!texture)
 					texture = Renderer::Nvrhi::CreateTextureFromBitmap(*((const Bitmap*) unif.data.p));
 				boundTextures[name] = texture;
-				m_lastBoundTextures[name] = texture;
+				lastBoundTextures[name] = texture;
 			}
-			else if (m_lastBoundTextures.find(name) != m_lastBoundTextures.end())
+			else if (lastBoundTextures.find(name) != lastBoundTextures.end())
 			{
 				/* GlMaterial leaves the previous texture bound when none is provided and games rely on it,
 				   e.g. only the first piece of a mesh overriding a sampler */
-				boundTextures[name] = m_lastBoundTextures[name];
+				boundTextures[name] = lastBoundTextures[name];
 			}
 			break;
 		case DataType::cubemap:
@@ -339,7 +339,7 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 			break;
 		}
 	}
-	for (const std::pair<const std::string, RendererUniform>& uniformPair : m_material->rendererUniforms)
+	for (const std::pair<const std::string, RendererUniform>& uniformPair : material->rendererUniforms)
 	{
 		uint32_t index = (uint32_t) uniformPair.second.data;
 		if (resources.rendererTextures != nullptr && index < resources.rendererTextures->size() && (*resources.rendererTextures)[index] != nullptr)
@@ -347,8 +347,8 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 	}
 
 	std::vector<nvrhi::ITexture*> textures;
-	textures.reserve(m_program.textures.size());
-	for (const Renderer::Nvrhi::ShaderTexture& shaderTexture : m_program.textures)
+	textures.reserve(program.textures.size());
+	for (const Renderer::Nvrhi::ShaderTexture& shaderTexture : program.textures)
 	{
 		nvrhi::ITexture* texture = resources.blackTextures[(uint32_t) shaderTexture.dimension];
 		std::unordered_map<std::string, nvrhi::ITexture*>::iterator bound = boundTextures.find(shaderTexture.name);
@@ -357,45 +357,45 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 		textures.push_back(texture);
 	}
 
-	nvrhi::BindingSetHandle& bindingSet = m_bindingSets[textures];
+	nvrhi::BindingSetHandle& bindingSet = bindingSets[textures];
 	if (!bindingSet)
 	{
 		nvrhi::BindingSetDesc desc;
-		desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, m_uniformBuffer));
-		for (uint32_t i = 0; i < m_program.textures.size(); i++)
+		desc.addItem(nvrhi::BindingSetItem::ConstantBuffer(0, uniformBuffer));
+		for (uint32_t i = 0; i < program.textures.size(); i++)
 		{
-			bool isRendererTexture = m_material->rendererUniforms.find(m_program.textures[i].name) != m_material->rendererUniforms.end();
-			desc.addItem(nvrhi::BindingSetItem::Texture_SRV(m_program.textures[i].textureBinding, textures[i]));
-			desc.addItem(nvrhi::BindingSetItem::Sampler(m_program.textures[i].samplerBinding, isRendererTexture ? resources.rendererSampler : resources.sampler));
+			bool isRendererTexture = material->rendererUniforms.find(program.textures[i].name) != material->rendererUniforms.end();
+			desc.addItem(nvrhi::BindingSetItem::Texture_SRV(program.textures[i].textureBinding, textures[i]));
+			desc.addItem(nvrhi::BindingSetItem::Sampler(program.textures[i].samplerBinding, isRendererTexture ? resources.rendererSampler : resources.sampler));
 		}
-		bindingSet = Renderer::Nvrhi::GetDevice()->createBindingSet(desc, m_materialLayout);
+		bindingSet = Renderer::Nvrhi::GetDevice()->createBindingSet(desc, materialLayout);
 	}
 
 	/* Pieces of a mesh usually share their uniforms, every write uses up a version of the volatile buffer */
-	if (m_uploadFrameIndex != Renderer::Nvrhi::GetFrameIndex() || m_uploadedUniformData != m_uniformData)
+	if (uploadFrameIndex != Renderer::Nvrhi::GetFrameIndex() || uploadedUniformData != uniformData)
 	{
-		Renderer::Nvrhi::GetCommandList()->writeBuffer(m_uniformBuffer, m_uniformData.data(), m_uniformData.size());
-		m_uploadedUniformData = m_uniformData;
-		m_uploadFrameIndex = Renderer::Nvrhi::GetFrameIndex();
+		Renderer::Nvrhi::GetCommandList()->writeBuffer(uniformBuffer, uniformData.data(), uniformData.size());
+		uploadedUniformData = uniformData;
+		uploadFrameIndex = Renderer::Nvrhi::GetFrameIndex();
 	}
 	bindings.push_back(bindingSet);
-	if (m_bufferBindingSet)
-		bindings.push_back(m_bufferBindingSet);
+	if (bufferBindingSet)
+		bindings.push_back(bufferBindingSet);
 }
 
 void sf::NvrhiMaterial::ClearBindingSets()
 {
-	m_bindingSets.clear();
+	bindingSets.clear();
 }
 
 void sf::NvrhiMaterial::UpdateBufferData(uint32_t bufferIndex, uint32_t location, uint32_t size)
 {
-	assert(bufferIndex < m_material->buffers.size());
-	const MaterialBuffer& materialBuffer = m_material->buffers[bufferIndex];
+	assert(bufferIndex < material->buffers.size());
+	const MaterialBuffer& materialBuffer = material->buffers[bufferIndex];
 	if (materialBuffer.pointer == nullptr)
 		return;
 	if (location != ~0u)
-		Renderer::Nvrhi::GetCommandList()->writeBuffer(m_buffers[bufferIndex], materialBuffer.pointer + location, size, location);
+		Renderer::Nvrhi::GetCommandList()->writeBuffer(buffers[bufferIndex], materialBuffer.pointer + location, size, location);
 	else
-		Renderer::Nvrhi::GetCommandList()->writeBuffer(m_buffers[bufferIndex], materialBuffer.pointer, materialBuffer.size);
+		Renderer::Nvrhi::GetCommandList()->writeBuffer(buffers[bufferIndex], materialBuffer.pointer, materialBuffer.size);
 }

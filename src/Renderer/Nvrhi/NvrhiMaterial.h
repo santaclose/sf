@@ -31,22 +31,22 @@ namespace sf
 	struct NvrhiMaterial
 	{
 	private:
-		const Material* m_material = nullptr;
-		Renderer::Nvrhi::ShaderProgram m_program;
-		nvrhi::InputLayoutHandle m_inputLayout;
-		nvrhi::BindingLayoutHandle m_materialLayout;
-		nvrhi::BindingLayoutHandle m_bufferLayout;
-		nvrhi::BufferHandle m_uniformBuffer;
-		std::vector<uint8_t> m_uniformData;
-		std::vector<uint8_t> m_uploadedUniformData;
-		uint64_t m_uploadFrameIndex = 0;
-		std::unordered_map<const void*, nvrhi::TextureHandle> m_textures;
-		std::unordered_map<std::string, nvrhi::ITexture*> m_lastBoundTextures;
-		std::vector<nvrhi::BufferHandle> m_buffers;
-		nvrhi::BindingSetHandle m_bufferBindingSet;
-		std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> m_pipelines;
-		std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle> m_meshletPipelines;
-		std::map<std::vector<nvrhi::ITexture*>, nvrhi::BindingSetHandle> m_bindingSets;
+		const Material* material = nullptr;
+		Renderer::Nvrhi::ShaderProgram program;
+		nvrhi::InputLayoutHandle inputLayout;
+		nvrhi::BindingLayoutHandle materialLayout;
+		nvrhi::BindingLayoutHandle bufferLayout;
+		nvrhi::BufferHandle uniformBuffer;
+		std::vector<uint8_t> uniformData;
+		std::vector<uint8_t> uploadedUniformData;
+		uint64_t uploadFrameIndex = 0;
+		std::unordered_map<const void*, nvrhi::TextureHandle> textures;
+		std::unordered_map<std::string, nvrhi::ITexture*> lastBoundTextures;
+		std::vector<nvrhi::BufferHandle> buffers;
+		nvrhi::BindingSetHandle bufferBindingSet;
+		std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> pipelines;
+		std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle> meshletPipelines;
+		std::map<std::vector<nvrhi::ITexture*>, nvrhi::BindingSetHandle> bindingSets;
 
 		nvrhi::RenderState CreateRenderState(const nvrhi::FramebufferInfo& framebufferInfo, bool depthTest, bool depthWrite,
 			nvrhi::ComparisonFunc depthFunc, NvrhiStencilMode stencilMode) const;

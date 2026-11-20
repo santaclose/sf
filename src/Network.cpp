@@ -103,7 +103,7 @@ namespace sf::Network
 		Close();
 	}
 
-	bool UdpSocket::Open(uint16_t port)
+	bool UdpSocket::Open(uint16_t port, bool reuseAddress)
 	{
 		Close();
 
@@ -112,6 +112,17 @@ namespace sf::Network
 		{
 			printf("[Network] Failed to create socket\n");
 			return false;
+		}
+
+		if (reuseAddress)
+		{
+			int enable = 1;
+			if (setsockopt(handle, SOL_SOCKET, SO_REUSEADDR, (const char*)&enable, sizeof(enable)) != 0)
+			{
+				printf("[Network] Failed to set SO_REUSEADDR\n");
+				SF_CLOSE_SOCKET(handle);
+				return false;
+			}
 		}
 
 		sockaddr_in bindAddress = {};
@@ -164,6 +175,19 @@ namespace sf::Network
 	uint16_t UdpSocket::GetPort() const
 	{
 		return m_Port;
+	}
+
+	bool UdpSocket::EnableBroadcast()
+	{
+		if (!IsOpen())
+			return false;
+		int enable = 1;
+		if (setsockopt((SocketHandle)m_Handle, SOL_SOCKET, SO_BROADCAST, (const char*)&enable, sizeof(enable)) != 0)
+		{
+			printf("[Network] Failed to enable broadcast\n");
+			return false;
+		}
+		return true;
 	}
 
 	bool UdpSocket::Send(const Address& to, const void* data, uint32_t size)

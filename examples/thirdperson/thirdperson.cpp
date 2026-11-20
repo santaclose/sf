@@ -3,6 +3,7 @@
 #include <iostream>
 #include <fstream>
 #include <cstring>
+#include <random>
 
 #include <glm/gtx/rotate_vector.hpp>
 
@@ -13,6 +14,7 @@
 #include <FileUtils.h>
 #include <Random.h>
 #include <EntityIntersect.h>
+#include <Network.h>
 
 #include <Renderer/Renderer.h>
 
@@ -54,6 +56,17 @@
 #define CAMERA_KICK 0.006f
 #define TRACER_LIFETIME 0.06f
 #define CROSSHAIR_SCALE 0.10f
+
+/* Every instance on the local network sees every other one. A new player broadcasts a join packet on DISCOVERY_PORT,
+then all players send their state every frame to every player they know about. A state packet from an unknown player
+also adds it, that's how a new player learns about the ones that were already there. Packets are sent as raw memory,
+and the world is only the same everywhere because rand() is never seeded, so all instances must run on the same platform */
+#define DISCOVERY_PORT 40100
+#define JOIN_SEND_COUNT 3 // UDP can lose packets
+#define JOIN_SEND_INTERVAL 0.3f
+#define PLAYER_TIMEOUT 3.0f
+#define REMOTE_SMOOTHING 15.0f
+#define PACKET_MAGIC 0x53465450 // "SFTP"
 
 #include "houseObjectManager.h"
 
@@ -208,6 +221,41 @@ namespace sf
 		Bitmap eyeColorBitmap;
 		Bitmap euroAshBranchBitmap;
 		Bitmap euroAshLeafBitmap;
+
+		enum class PacketType : uint32_t { Join, State, Leave };
+		struct PacketHeader
+		{
+			uint32_t magic;
+			PacketType type;
+			uint32_t playerId;
+		};
+		struct StatePacket
+		{
+			PacketHeader header;
+			uint32_t sequence;
+			glm::vec3 position;
+			glm::quat rotation;
+		};
+		struct RemotePlayer
+		{
+			uint32_t id;
+			Network::Address address;
+			Entity entity;
+			SkeletonData* skeleton;
+			uint32_t blendSpace;
+			float blendSpacePos;
+			Transform target;
+			uint32_t lastSequence;
+			float timeSinceLastPacket;
+		};
+		// Copied before any animation node is added, each remote player gets its own copy so it animates on its own
+		SkeletonData shanyungSkeletonTemplate;
+		std::vector<RemotePlayer> remotePlayers;
+		Network::UdpSocket gameSocket, discoverySocket;
+		uint32_t localPlayerId;
+		uint32_t joinPacketsLeft = JOIN_SEND_COUNT;
+		float joinSendTimer = 0.0f;
+		uint32_t nextSequence = 0;
 
 		void UpdateCamera(float deltaTime, Entity targetCharacter, float gimbalOffsetY)
 		{
@@ -459,6 +507,152 @@ namespace sf
 				SkinnedMesh& sm = fox.GetComponent<SkinnedMesh>();
 				sm.uniformOverrides[0]["useAoSampler"].u32 = 0;
 				return terrainDis;
+			}
+		}
+
+		int FindRemotePlayer(uint32_t id)
+		{
+			for (int i = 0; i < remotePlayers.size(); i++)
+				if (remotePlayers[i].id == id)
+					return i;
+			return -1;
+		}
+
+		RemotePlayer& AddRemotePlayer(uint32_t id, const Network::Address& address)
+		{
+			printf("Player %08x joined from %s\n", id, address.ToString().c_str());
+			remotePlayers.emplace_back();
+			RemotePlayer& rp = remotePlayers.back();
+			rp.id = id;
+			rp.address = address;
+			rp.lastSequence = 0;
+			rp.timeSinceLastPacket = 0.0f;
+			rp.blendSpacePos = 0.0f;
+
+			// Only the walk and run animations, the speed comes from how fast the received position moves
+			rp.skeleton = new SkeletonData(shanyungSkeletonTemplate);
+			rp.blendSpace = rp.skeleton->AddNodeBlendSpace2D(
+				{
+					{ "idleShort", 1.0f, { 0.0f, 0.0f } },
+					{ "walk", 1.0f, { 0.5f, 0.0f } },
+					{ "run", 1.0f, { 1.0f, 0.0f } },
+				},
+				{ 0.0f, 0.0f });
+			rp.skeleton->SetAnimate(true);
+
+			rp.entity = scene.CreateEntity();
+			rp.entity.AddComponent<Transform>();
+			SkinnedMesh& sm = rp.entity.AddComponent<SkinnedMesh>(&shanyungLodGroup, rp.skeleton, &genericMaterial);
+			sm.uniformOverrides[1]["color"].p = &skinColor;
+			sm.uniformOverrides[0]["useColorSampler"].u32 = 1;
+			sm.uniformOverrides[0]["colorSampler"].p = &eyeColorBitmap;
+			rp.entity.SetEnabled(false); // until its first state arrives
+			return rp;
+		}
+
+		void RemoveRemotePlayer(int index)
+		{
+			printf("Player %08x left\n", remotePlayers[index].id);
+			scene.DestroyEntity(remotePlayers[index].entity);
+			delete remotePlayers[index].skeleton;
+			remotePlayers.erase(remotePlayers.begin() + index);
+		}
+
+		void SendToAllPlayers(const void* data, uint32_t size)
+		{
+			for (const RemotePlayer& rp : remotePlayers)
+				gameSocket.Send(rp.address, data, size);
+		}
+
+		void UpdateNetwork(float deltaTime)
+		{
+			if (!gameSocket.IsOpen())
+				return;
+
+			joinSendTimer -= deltaTime;
+			if (joinPacketsLeft > 0 && joinSendTimer <= 0.0f)
+			{
+				PacketHeader join = { PACKET_MAGIC, PacketType::Join, localPlayerId };
+				gameSocket.Send(Network::Address::Broadcast(DISCOVERY_PORT), &join, sizeof(join));
+				joinPacketsLeft--;
+				joinSendTimer = JOIN_SEND_INTERVAL;
+			}
+
+			uint8_t buffer[256];
+			Network::Address from;
+			int received;
+			// The join packet comes from the sender's game socket, so its address is where to send the state to
+			while ((received = discoverySocket.Receive(from, buffer, sizeof(buffer))) >= 0)
+			{
+				const PacketHeader* header = (const PacketHeader*)buffer;
+				if (received < sizeof(PacketHeader) || header->magic != PACKET_MAGIC || header->type != PacketType::Join || header->playerId == localPlayerId)
+					continue;
+				if (FindRemotePlayer(header->playerId) == -1)
+					AddRemotePlayer(header->playerId, from);
+			}
+			while ((received = gameSocket.Receive(from, buffer, sizeof(buffer))) >= 0)
+			{
+				const PacketHeader* header = (const PacketHeader*)buffer;
+				if (received < sizeof(PacketHeader) || header->magic != PACKET_MAGIC || header->playerId == localPlayerId)
+					continue;
+				int index = FindRemotePlayer(header->playerId);
+				if (header->type == PacketType::Leave)
+				{
+					if (index != -1)
+						RemoveRemotePlayer(index);
+				}
+				else if (header->type == PacketType::State && received == sizeof(StatePacket))
+				{
+					const StatePacket* state = (const StatePacket*)buffer;
+					RemotePlayer& rp = index == -1 ? AddRemotePlayer(header->playerId, from) : remotePlayers[index];
+					rp.timeSinceLastPacket = 0.0f;
+					// Late packets would move the character back
+					if (rp.entity.IsEnabled() && (int32_t)(state->sequence - rp.lastSequence) <= 0)
+						continue;
+					rp.lastSequence = state->sequence;
+					rp.target.position = state->position;
+					rp.target.rotation = state->rotation;
+					if (!rp.entity.IsEnabled())
+					{
+						rp.entity.GetComponent<Transform>() = rp.target;
+						rp.entity.SetEnabled(true);
+					}
+				}
+			}
+
+			StatePacket state;
+			state.header = { PACKET_MAGIC, PacketType::State, localPlayerId };
+			state.sequence = ++nextSequence;
+			state.position = shanyung.GetComponent<Transform>().position;
+			state.rotation = shanyung.GetComponent<Transform>().rotation;
+			SendToAllPlayers(&state, sizeof(state));
+
+			for (int i = (int)remotePlayers.size() - 1; i >= 0; i--)
+			{
+				RemotePlayer& rp = remotePlayers[i];
+				rp.timeSinceLastPacket += deltaTime;
+				if (rp.timeSinceLastPacket > PLAYER_TIMEOUT)
+				{
+					RemoveRemotePlayer(i);
+					continue;
+				}
+				if (!rp.entity.IsEnabled())
+					continue;
+
+				Transform& t = rp.entity.GetComponent<Transform>();
+				glm::vec3 previousPosition = t.position;
+				float smoothing = glm::min(1.0f, deltaTime * REMOTE_SMOOTHING);
+				t.position = glm::mix(t.position, rp.target.position, smoothing);
+				t.rotation = glm::slerp(t.rotation, rp.target.rotation, smoothing);
+
+				// Walk at shanyungSpeedPerAnimation[1] and run at [2], same as the local character
+				float speed = deltaTime > 0.0f ? glm::length(glm::vec2(t.position.x - previousPosition.x, t.position.z - previousPosition.z)) / deltaTime : 0.0f;
+				float targetBlendSpacePos = speed < shanyungSpeedPerAnimation[1] ?
+					0.5f * speed / shanyungSpeedPerAnimation[1] :
+					glm::min(1.0f, 0.5f + 0.5f * (speed - shanyungSpeedPerAnimation[1]) / (shanyungSpeedPerAnimation[2] - shanyungSpeedPerAnimation[1]));
+				rp.blendSpacePos = glm::mix(rp.blendSpacePos, targetBlendSpacePos, glm::min(1.0f, deltaTime * 7.0f));
+				rp.skeleton->SetBlendSpace2DPosition(rp.blendSpace, { rp.blendSpacePos, 0.0f });
+				rp.skeleton->UpdateAnimation(deltaTime);
 			}
 		}
 	}
@@ -801,6 +995,7 @@ namespace sf
 			GltfImporter::GenerateSkeleton(gltfid, *shanyungSkeleton);
 			GltfImporter::GenerateMeshData(gltfid, characterVertexLayout, *shanyungMesh);
 			MeshProcessor::RemoveUnusedBones(*shanyungMesh, *shanyungSkeleton);
+			shanyungSkeletonTemplate = *shanyungSkeleton;
 			{
 				sf::VoxelVolumeData shyvv;
 				shyvv.BuildFromMesh(*shanyungMesh, 0.005);
@@ -996,10 +1191,28 @@ namespace sf
 
 		cameraObject.GetComponent<Transform>().position = glm::vec3(0.0, GIMBAL_OFFSET_SHANYUNG, cameraDistance);
 		cameraObject.GetComponent<Transform>().LookAt(glm::vec3(0.0, GIMBAL_OFFSET_SHANYUNG, 0.0), glm::vec3(0.0, 1.0, 0.0));
+
+		localPlayerId = std::random_device()();
+		if (!gameSocket.Open() || !gameSocket.EnableBroadcast() || !discoverySocket.Open(DISCOVERY_PORT, true))
+		{
+			printf("Network unavailable, playing alone\n");
+			gameSocket.Close();
+			discoverySocket.Close();
+		}
+		else
+			printf("Playing as %08x on port %u\n", localPlayerId, gameSocket.GetPort());
 	}
 
 	void Game::Terminate()
 	{
+		PacketHeader leave = { PACKET_MAGIC, PacketType::Leave, localPlayerId };
+		for (int i = 0; i < JOIN_SEND_COUNT; i++)
+			SendToAllPlayers(&leave, sizeof(leave));
+		while (!remotePlayers.empty())
+			RemoveRemotePlayer((int)remotePlayers.size() - 1);
+		gameSocket.Close();
+		discoverySocket.Close();
+
 		scene.DestroyEntity(gimbal);
 		scene.DestroyEntity(cameraObject);
 		scene.DestroyEntity(shanyung);
@@ -1300,6 +1513,8 @@ namespace sf
 			if (tracers[i].life <= 0.0f)
 				tracers.erase(tracers.begin() + i);
 		}
+
+		UpdateNetwork(deltaTime);
 	}
 
 	void Game::ImGuiCall()
@@ -1334,6 +1549,18 @@ namespace sf
 				ImGui::DragFloat3("Gun on back position", &gunBackOffset.position.x, 0.002f);
 				if (ImGui::DragFloat3("Gun on back rotation", &gunBackEuler.x, 0.2f))
 					gunBackOffset.rotation = glm::quat(glm::radians(gunBackEuler));
+				ImGui::EndMenu();
+			}
+			if (ImGui::BeginMenu("Network"))
+			{
+				if (gameSocket.IsOpen())
+					ImGui::Text("Playing as %08x on port %u", localPlayerId, gameSocket.GetPort());
+				else
+					ImGui::TextDisabled("Network unavailable");
+				ImGui::Separator();
+				ImGui::Text("%u other players", (uint32_t)remotePlayers.size());
+				for (const RemotePlayer& rp : remotePlayers)
+					ImGui::Text("%08x  %s", rp.id, rp.address.ToString().c_str());
 				ImGui::EndMenu();
 			}
 			ImGui::EndMainMenuBar();

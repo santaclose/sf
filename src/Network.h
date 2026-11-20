@@ -15,6 +15,8 @@ namespace sf::Network
 
 		/* Accepts dotted IPv4 or a host name, e.g. "127.0.0.1" or "localhost" */
 		static bool Resolve(const char* host, uint16_t port, Address& out);
+		/* 255.255.255.255, reaches every machine on the local network, needs EnableBroadcast on the sending socket */
+		static Address Broadcast(uint16_t port) { return { 0xffffffffu, port }; }
 		std::string ToString() const;
 
 		bool operator==(const Address& other) const { return ip == other.ip && port == other.port; }
@@ -30,8 +32,10 @@ namespace sf::Network
 		UdpSocket(const UdpSocket&) = delete;
 		UdpSocket& operator=(const UdpSocket&) = delete;
 
-		/* Port 0 lets the OS pick one, which is what a client usually wants */
-		bool Open(uint16_t port = 0);
+		/* Port 0 lets the OS pick one, which is what a client usually wants.
+		With reuseAddress several sockets, even from different processes, can bind the same port and all of them receive broadcasts */
+		bool Open(uint16_t port = 0, bool reuseAddress = false);
+		bool EnableBroadcast();
 		void Close();
 		bool IsOpen() const;
 		uint16_t GetPort() const;

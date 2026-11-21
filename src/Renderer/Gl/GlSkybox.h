@@ -1,7 +1,7 @@
 #pragma once
 
-#include <Renderer/GlShader.h>
-#include <Renderer/GlCubemap.h>
+#include <Renderer/Gl/GlShader.h>
+#include <Renderer/Gl/GlCubemap.h>
 
 namespace sf {
 

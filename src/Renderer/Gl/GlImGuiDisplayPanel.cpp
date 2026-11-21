@@ -1,4 +1,4 @@
-#include "ImGuiDisplayPanel.h"
+#include <Renderer/ImGuiDisplayPanel.h>
 
 #include "GlFramebuffer.h"
 #include <glad/glad.h>

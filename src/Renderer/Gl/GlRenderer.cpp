@@ -1,5 +1,5 @@
-#include "Renderer.h"
-#include "FrustumCulling.h"
+#include <Renderer/Renderer.h>
+#include <Renderer/FrustumCulling.h>
 
 #include <assert.h>
 #include <cstring>
@@ -18,8 +18,9 @@
 #include <Bitmap.h>
 #include <Hash.h>
 
-#include <Renderer/GlSkybox.h>
-#include <Renderer/IblHelper.h>
+#include <Renderer/Gl/GlSkybox.h>
+#include <Renderer/Gl/GlIbl.h>
+#include <Renderer/Gl/GlMaterial.h>
 
 #include <SebTextFontData.h>
 #include <SebTextTextData.h>
@@ -514,10 +515,10 @@ void sf::Renderer::SetEnvironment(const std::string& hdrFilePath, DataType hdrDa
 	assert(hdrDataType == DataType::f16 || hdrDataType == DataType::f32);
 
 	if (!environmentData.lookupTexture.isInitialized)
-		IblHelper::GenerateLUT(environmentData.lookupTexture, hdrDataType);
-	IblHelper::CubemapFromHdr(hdrFilePath, environmentData.envCubemap, hdrDataType);
-	IblHelper::SpecularFromEnv(environmentData.envCubemap, environmentData.prefilterCubemap, hdrDataType);
-	IblHelper::IrradianceFromEnv(environmentData.envCubemap, environmentData.irradianceCubemap, hdrDataType);
+		GlIbl::GenerateLUT(environmentData.lookupTexture, hdrDataType);
+	GlIbl::CubemapFromHdr(hdrFilePath, environmentData.envCubemap, hdrDataType);
+	GlIbl::SpecularFromEnv(environmentData.envCubemap, environmentData.prefilterCubemap, hdrDataType);
+	GlIbl::IrradianceFromEnv(environmentData.envCubemap, environmentData.irradianceCubemap, hdrDataType);
 
 	GlSkybox::SetCubemap(&(environmentData.envCubemap));
 }

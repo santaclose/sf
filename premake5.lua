@@ -138,12 +138,7 @@ project "sf"
 		defines { "SF_USE_NVRHI", "SF_USE_VULKAN" }
 		includedirs { "vendor/nvrhi/include" }
 		links { "nvrhi", "vulkan", "glslang", "glslang-default-resource-limits" }
-		removefiles
-		{
-			"src/Renderer/Renderer.cpp",
-			"src/Renderer/Gl*.cpp",
-			"src/Renderer/IblHelper.cpp"
-		}
+		removefiles { "src/Renderer/Gl/**" }
 	else
 		defines { "SF_USE_OPENGL" }
 		links { "Glad" }

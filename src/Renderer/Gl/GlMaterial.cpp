@@ -2,8 +2,8 @@
 
 #include <iostream>
 
-#include <Renderer/GlTexture.h>
-#include <Renderer/GlCubemap.h>
+#include <Renderer/Gl/GlTexture.h>
+#include <Renderer/Gl/GlCubemap.h>
 
 void sf::GlMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout)
 {

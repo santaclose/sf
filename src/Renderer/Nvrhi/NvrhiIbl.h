@@ -15,6 +15,6 @@ namespace sf::Renderer::Nvrhi
 		nvrhi::TextureHandle brdfLut;    // kept when switching environments
 	};
 
-	/* Records the same compute passes as IblHelper into the frame command list */
+	/* Records the same compute passes as GlIbl into the frame command list */
 	bool GenerateEnvironment(const Bitmap& equirectBitmap, DataType hdrDataType, Environment& environment);
 }

@@ -1,9 +1,9 @@
 #pragma once
 
-#include <Renderer/GlTexture.h>
-#include <Renderer/GlCubemap.h>
+#include <Renderer/Gl/GlTexture.h>
+#include <Renderer/Gl/GlCubemap.h>
 
-namespace sf::IblHelper
+namespace sf::GlIbl
 {
 	void GenerateLUT(GlTexture& lut, DataType dataType = DataType::f16);
 	void CubemapFromHdr(const std::string &hdrFilePath, GlCubemap& environmentCubemap, DataType dataType = DataType::f16);

@@ -5,7 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 
-#include <Renderer/GlShader.h>
+#include <Renderer/Gl/GlShader.h>
 
 void sf::GlCubemap::Create(uint32_t size, int channelCount, DataType storageDataType, bool mipmap)
 {

@@ -21,10 +21,6 @@
 #include <Components/ParticleSystem.h>
 #include <Components/Camera.h>
 
-#ifdef SF_USE_OPENGL
-#include <Renderer/GlMaterial.h>
-#endif
-#include <Renderer/RenderTarget.h>
 #include <Window.h>
 #include <Material.h>
 

@@ -1,5 +1,5 @@
 #include "GlShader.h"
-#include "ShaderSource.h"
+#include <Renderer/ShaderSource.h>
 
 #include <iostream>
 #include <string>

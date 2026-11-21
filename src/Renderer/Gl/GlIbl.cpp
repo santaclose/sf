@@ -1,4 +1,4 @@
-#include "IblHelper.h"
+#include "GlIbl.h"
 
 #include <glad/glad.h>
 #include <glm/glm.hpp>
@@ -7,10 +7,10 @@
 #include <stb_image_write.h>
 #include <iostream>
 
-#include <Renderer/GlShader.h>
+#include <Renderer/Gl/GlShader.h>
 #include <Bitmap.h>
 
-namespace sf::IblHelper
+namespace sf::GlIbl
 {
 	struct Texture
 	{

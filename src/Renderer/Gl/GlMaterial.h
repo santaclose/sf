@@ -5,8 +5,8 @@
 
 #include <Material.h>
 
-#include <Renderer/GlShader.h>
-#include <Renderer/GlTexture.h>
+#include <Renderer/Gl/GlShader.h>
+#include <Renderer/Gl/GlTexture.h>
 
 namespace sf {
 

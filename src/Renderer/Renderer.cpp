@@ -171,7 +171,7 @@ namespace sf::Renderer
 					glVertexAttribPointer(i, 4, GL_UNSIGNED_BYTE, GL_FALSE, mesh->vertexBufferLayout.GetSize(), (void*)(uint64_t) componentInfo.byteOffset);
 					break;
 				case DataType::vec4u16:
-					glVertexAttribPointer(i, 4, GL_UNSIGNED_SHORT, GL_FALSE, mesh->vertexBufferLayout.GetSize(), (void*)(uint64_t) componentInfo.byteOffset);
+					glVertexAttribIPointer(i, 4, GL_UNSIGNED_SHORT, mesh->vertexBufferLayout.GetSize(), (void*)(uint64_t) componentInfo.byteOffset);
 					break;
 				default:
 					std::cout << "[Renderer] Vertex attribute skipped" << std::endl;

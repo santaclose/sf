@@ -189,27 +189,27 @@ bool sf::GltfImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mes
 					}
 					if (jointsBuffer && meshHasBoneIndices)
 					{
-						DataType boneIndicesDataType = vertexLayout.GetComponentInfo(Buffer::Component::BoneIndices)->dataType;
+						assert(vertexLayout.GetComponentInfo(Buffer::Component::BoneIndices)->dataType == DataType::vec4u16);
 						assert(nodeToBonePerModel.find(id) != nodeToBonePerModel.end()); // need mapping from gltf node to bone index to set vertex bone indices
 						if (jointComponentType == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE)
 						{
 							const uint8_t* buf = static_cast<const uint8_t*>(jointsBuffer);
-							glm::vec4* boneIndicesPtr = vertexLayout.Access<glm::vec4>(vertexBuffer, Buffer::Component::BoneIndices, vertexStart + i);
+							glm::u16vec4* boneIndicesPtr = vertexLayout.Access<glm::u16vec4>(vertexBuffer, Buffer::Component::BoneIndices, vertexStart + i);
 							*boneIndicesPtr = {
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 0]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 1]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 2]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 3]]] };
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 0]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 1]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 2]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 3]]] };
 						}
 						else // unsigned short
 						{
 							const uint16_t* buf = static_cast<const uint16_t*>(jointsBuffer);
-							glm::vec4* boneIndicesPtr = vertexLayout.Access<glm::vec4>(vertexBuffer, Buffer::Component::BoneIndices, vertexStart + i);
+							glm::u16vec4* boneIndicesPtr = vertexLayout.Access<glm::u16vec4>(vertexBuffer, Buffer::Component::BoneIndices, vertexStart + i);
 							*boneIndicesPtr = {
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 0]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 1]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 2]]],
-								(float)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 3]]] };
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 0]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 1]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 2]]],
+								(uint16_t)nodeToBonePerModel[id][model.skins[0].joints[buf[i * 4 + 3]]] };
 						}
 					}
 					if (boneWeightsBuffer && meshHasBoneWeights)
@@ -418,6 +418,7 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 	}
 
 	std::cout << "[GltfImporter] Generated skeleton with " << skeletonCore.boneData.size() << " bones\n";
+	assert(skeletonCore.boneData.size() <= 65536); // vertex bone indices are u16
 
 	/* Reserve space for skinning transforms */
 	skeletonCore.skinningTransforms.resize(skeletonCore.boneData.size());

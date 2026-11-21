@@ -440,11 +440,11 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 	std::unordered_set<uint32_t> bonesUsedByAnimation;
 	for (uint32_t i = 0; i < mesh.vertexCount; i++)
 	{
-		const glm::vec4* boneIndicesPointer = mesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneIndices, i);
-		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->x);
-		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->y);
-		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->z);
-		bonesUsedByMesh.insert((uint32_t)boneIndicesPointer->w);
+		const glm::u16vec4* boneIndicesPointer = mesh.ReadVertexComponent<glm::u16vec4>(Buffer::Component::BoneIndices, i);
+		bonesUsedByMesh.insert(boneIndicesPointer->x);
+		bonesUsedByMesh.insert(boneIndicesPointer->y);
+		bonesUsedByMesh.insert(boneIndicesPointer->z);
+		bonesUsedByMesh.insert(boneIndicesPointer->w);
 	}
 	for (const Animation::SkeletalAnimation& sa : skeleton.animations)
 	{
@@ -570,11 +570,11 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 	// Update mesh
 	for (uint32_t i = 0; i < mesh.vertexCount; i++)
 	{
-		glm::vec4* boneIndicesPointer = mesh.AccessVertexComponent<glm::vec4>(Buffer::Component::BoneIndices, i);
-		boneIndicesPointer->x = (float) boneRemapping[(uint32_t)boneIndicesPointer->x];
-		boneIndicesPointer->y = (float) boneRemapping[(uint32_t)boneIndicesPointer->y];
-		boneIndicesPointer->z = (float) boneRemapping[(uint32_t)boneIndicesPointer->z];
-		boneIndicesPointer->w = (float) boneRemapping[(uint32_t)boneIndicesPointer->w];
+		glm::u16vec4* boneIndicesPointer = mesh.AccessVertexComponent<glm::u16vec4>(Buffer::Component::BoneIndices, i);
+		boneIndicesPointer->x = (uint16_t) boneRemapping[boneIndicesPointer->x];
+		boneIndicesPointer->y = (uint16_t) boneRemapping[boneIndicesPointer->y];
+		boneIndicesPointer->z = (uint16_t) boneRemapping[boneIndicesPointer->z];
+		boneIndicesPointer->w = (uint16_t) boneRemapping[boneIndicesPointer->w];
 	}
 }
 
@@ -814,6 +814,9 @@ void sf::MeshProcessor::TransferVertexAttributesFromClosest(const MeshData& inpu
 				continue;
 			switch (componentInfo.dataType)
 			{
+			case DataType::vec4u16:
+				*outputMesh.AccessVertexComponent<glm::u16vec4>(component, i) = *inputMesh.ReadVertexComponent<glm::u16vec4>(component, wantedIndex);
+				break;
 			case DataType::vec4f32:
 				*outputMesh.AccessVertexComponent<glm::vec4>(component, i) = *inputMesh.ReadVertexComponent<glm::vec4>(component, wantedIndex);
 				break;

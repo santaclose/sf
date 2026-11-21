@@ -28,10 +28,10 @@ struct Transform
 	float scale;
 };
 
-Transform ReadSkinningTransform(float boneIndex)
+Transform ReadSkinningTransform(uint boneIndex)
 {
-	vec4 a = skinningTransforms[int(boneIndex) * 2];
-	vec4 b = skinningTransforms[int(boneIndex) * 2 + 1];
+	vec4 a = skinningTransforms[boneIndex * 2u];
+	vec4 b = skinningTransforms[boneIndex * 2u + 1u];
 	return Transform(a.xyz, vec4(a.w, b.xyz), b.w);
 }
 

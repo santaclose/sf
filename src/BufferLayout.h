@@ -11,8 +11,9 @@ namespace sf::Buffer
 {
 	enum class Component
 	{
-		BoneWeights,
 		BoneIndices,
+
+		BoneWeights,
 		Rotation,
 
 		FIRST_VEC3,
@@ -34,6 +35,8 @@ namespace sf::Buffer
 
 	inline DataType GetComponentDataType(Component component)
 	{
+		if (component == Component::BoneIndices)
+			return DataType::vec4u16;
 		uint32_t componentU32 = (uint32_t) component;
 		if (componentU32 < (uint32_t) Component::FIRST_VEC3)
 			return DataType::vec4f32;

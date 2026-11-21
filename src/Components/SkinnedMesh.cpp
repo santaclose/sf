@@ -8,17 +8,17 @@ void sf::ApplySkeleton(const Transform* skinningTransformBuffer, const MeshData&
 
 	for (uint32_t i = 0; i < inputMesh.vertexCount; i++)
 	{
-		const glm::vec4* indices = inputMesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneIndices, i);
+		const glm::u16vec4* indices = inputMesh.ReadVertexComponent<glm::u16vec4>(Buffer::Component::BoneIndices, i);
 		const glm::vec4* weights = inputMesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneWeights, i);
 
 		/* Use dual quaternion skinning */
 		glm::quat real(0.0f, 0.0f, 0.0f, 0.0f);
 		glm::quat dual(0.0f, 0.0f, 0.0f, 0.0f);
 		float scale = 0.0f;
-		const glm::quat& firstRotation = skinningTransformBuffer[(uint32_t) indices->x].rotation;
+		const glm::quat& firstRotation = skinningTransformBuffer[indices->x].rotation;
 		for (uint32_t b = 0; b < 4; b++)
 		{
-			const Transform& bone = skinningTransformBuffer[(uint32_t) (*indices)[b]];
+			const Transform& bone = skinningTransformBuffer[(*indices)[b]];
 			// q and -q are the same rotation, flip to the side of the first bone so they don't cancel out when added
 			glm::quat boneRotation = glm::dot(firstRotation, bone.rotation) < 0.0f ? -bone.rotation : bone.rotation;
 			real += (*weights)[b] * boneRotation;

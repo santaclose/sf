@@ -30,8 +30,6 @@ namespace sf::ShaderSource
 	{
 		uint32_t currentLocation = 0;
 		std::string out = "";
-		// std::vector<sf::BufferComponentInfo> perComponentInfo = vertexBufferLayout.GetComponentInfos();
-		// for (const sf::BufferComponentInfo& bci : perComponentInfo)
 
 		const sf::Buffer::LayoutInfo& layout = vertexBufferLayout.GetInfo();
 		for (const auto& [component, componentInfo] : layout.components)
@@ -49,6 +47,8 @@ namespace sf::ShaderSource
 						out += "vec3"; break;
 					case sf::DataType::vec4f32:
 						out += "vec4"; break;
+					case sf::DataType::vec4u16:
+						out += "uvec4"; break;
 					default:
 						assert(!"Missing type, should add to this switch");
 				}

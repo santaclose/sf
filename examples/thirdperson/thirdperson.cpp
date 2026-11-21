@@ -714,6 +714,7 @@ namespace sf
 		treeLeavesMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
 		treeLeavesMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
 		treeLeavesMaterial.drawMode = MaterialDrawMode::Lines;
+		treeLeavesMaterial.isDoubleSided = true;
 
 		buildingMaterial.vertShaderFilePath = "assets/shaders/default.vert";
 		buildingMaterial.fragShaderFilePath = "examples/thirdperson/building.frag";

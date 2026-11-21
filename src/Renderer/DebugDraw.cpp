@@ -1,9 +1,5 @@
 #include "DebugDraw.h"
 
-#ifdef SF_USE_OPENGL
-#include <Renderer/GlShader.h>
-#endif
-
 namespace sf::Renderer::Debug {
 
 	Config config;
@@ -12,15 +8,6 @@ namespace sf::Renderer::Debug {
 	glm::vec3 skinnedMeshSphereColor = { 0.0f, 0.8f, 0.8f };
 
 	std::vector<LineVertex> lineVector;
-#ifdef SF_USE_OPENGL
-	bool lineDataInitialized = false;
-	uint32_t lineVBO, lineVAO;
-	GlShader lineShader;
-	Buffer::Layout positionColorVertexLayout = Buffer::Layout({
-		Buffer::Component::Position,
-		Buffer::Component::Color
-	});
-#endif
 }
 
 void sf::Renderer::Debug::AddLine(const glm::vec3& a, const glm::vec3& b, const glm::vec3& color)
@@ -135,67 +122,7 @@ const std::vector<sf::Renderer::Debug::LineVertex>& sf::Renderer::Debug::GetLine
 	return lineVector;
 }
 
-#ifdef SF_USE_OPENGL
-void sf::Renderer::Debug::Draw(uint32_t sharedGpuDataUbo)
-{
-	if (lineVector.size() == 0)
-		return;
-	glDisable(GL_DEPTH_TEST);
-	if (!lineDataInitialized)
-	{
-		glGenVertexArrays(1, &lineVAO);
-		glGenBuffers(1, &lineVBO);
-
-		glBindVertexArray(lineVAO);
-		glBindBuffer(GL_ARRAY_BUFFER, lineVBO);
-		glBufferData(GL_ARRAY_BUFFER, lineVector.size() * sizeof(LineVertex), lineVector.data(), GL_DYNAMIC_DRAW);
-
-		glEnableVertexAttribArray(0);
-		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(LineVertex), (void*)offsetof(LineVertex, pos));
-		glEnableVertexAttribArray(1);
-		glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(LineVertex), (void*)offsetof(LineVertex, color));
-
-		Material lineMat;
-		lineMat.vertShaderFilePath = "assets/shaders/drawLines.vert";
-		lineMat.fragShaderFilePath = "assets/shaders/drawLines.frag";
-		lineShader.Create(lineMat, positionColorVertexLayout);
-
-		lineDataInitialized = true;
-	}
-
-	lineShader.Bind();
-	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
-
-	glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuDataUbo);
-
-	glBindVertexArray(lineVAO);
-	glBindBuffer(GL_ARRAY_BUFFER, lineVBO);
-
-	glBufferData(GL_ARRAY_BUFFER, lineVector.size() * sizeof(LineVertex), lineVector.data(), GL_DYNAMIC_DRAW);
-
-	glDrawArrays(GL_LINES, 0, lineVector.size());
-
-	glBindVertexArray(0);
-	glBindBuffer(GL_ARRAY_BUFFER, 0);
-	glEnable(GL_DEPTH_TEST);
-}
-#endif
-
 void sf::Renderer::Debug::FrameEnd()
 {
 	lineVector.clear();
-}
-
-void sf::Renderer::Debug::Terminate()
-{
-#ifdef SF_USE_OPENGL
-	if (lineDataInitialized)
-	{
-		lineShader.Delete();
-		glDeleteBuffers(1, &lineVBO);
-		glDeleteVertexArrays(1, &lineVAO);
-	}
-#endif
 }

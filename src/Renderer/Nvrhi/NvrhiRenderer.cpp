@@ -1302,7 +1302,6 @@ void sf::Renderer::Terminate()
 	}
 	particleSystemData.clear();
 	pendingEnvironment.Destroy();
-	Debug::Terminate();
 	Nvrhi::Terminate();
 	Nvrhi::TerminateShaderCompiler();
 }

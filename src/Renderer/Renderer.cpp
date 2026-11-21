@@ -37,6 +37,10 @@ namespace sf::Renderer
 		Buffer::Component::Position,
 		Buffer::Component::UV
 	});
+	Buffer::Layout positionColorVertexLayout = Buffer::Layout({
+		Buffer::Component::Position,
+		Buffer::Component::Color
+	});
 
 	struct MeshGpuData
 	{
@@ -112,6 +116,9 @@ namespace sf::Renderer
 	uint32_t environment_gl_ubo;
 
 	Debug::Config debugConfig;
+	Material lineMaterial;
+	uint32_t debugLines_gl_vao = ~0U;
+	uint32_t debugLines_gl_vbo = ~0U;
 
 	uint32_t boundFramebuffer = 0;
 	void BindFramebufferForDraw(const Framebuffer& framebuffer)
@@ -269,6 +276,46 @@ namespace sf::Renderer
 		newMaterial->Create(material, vertexBufferLayout);
 		materials[material][secondKey] = newMaterial;
 		return newMaterial;
+	}
+
+	void DrawDebugLines()
+	{
+		const std::vector<Debug::LineVertex>& lines = Debug::GetLines();
+		if (lines.size() == 0)
+			return;
+		if (lineMaterial.vertShaderFilePath.empty())
+		{
+			lineMaterial.vertShaderFilePath = "assets/shaders/drawLines.vert";
+			lineMaterial.fragShaderFilePath = "assets/shaders/drawLines.frag";
+			lineMaterial.isDoubleSided = true;
+		}
+		GlMaterial* material = GetOrCreateMaterial(&lineMaterial, positionColorVertexLayout);
+
+		if (debugLines_gl_vao == ~0U)
+		{
+			glGenVertexArrays(1, &debugLines_gl_vao);
+			glGenBuffers(1, &debugLines_gl_vbo);
+
+			glBindVertexArray(debugLines_gl_vao);
+			glBindBuffer(GL_ARRAY_BUFFER, debugLines_gl_vbo);
+			glEnableVertexAttribArray(0);
+			glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Debug::LineVertex), (void*)offsetof(Debug::LineVertex, pos));
+			glEnableVertexAttribArray(1);
+			glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Debug::LineVertex), (void*)offsetof(Debug::LineVertex, color));
+		}
+
+		glDisable(GL_DEPTH_TEST);
+		material->Bind(rendererUniformVector);
+		glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
+
+		glBindVertexArray(debugLines_gl_vao);
+		glBindBuffer(GL_ARRAY_BUFFER, debugLines_gl_vbo);
+		glBufferData(GL_ARRAY_BUFFER, lines.size() * sizeof(Debug::LineVertex), lines.data(), GL_DYNAMIC_DRAW);
+		glDrawArrays(GL_LINES, 0, (GLsizei) lines.size());
+
+		glBindVertexArray(0);
+		glBindBuffer(GL_ARRAY_BUFFER, 0);
+		glEnable(GL_DEPTH_TEST);
 	}
 
 #ifdef SF_DEBUG
@@ -958,7 +1005,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				}
 			}
 
-			Debug::Draw(sharedGpuData_gl_ubo);
+			DrawDebugLines();
 		}
 
 		glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
@@ -1091,7 +1138,12 @@ void sf::Renderer::Terminate()
 	}
 	materials.clear();
 
-	Debug::Terminate();
+	if (debugLines_gl_vao != ~0U)
+	{
+		glDeleteBuffers(1, &debugLines_gl_vbo);
+		glDeleteVertexArrays(1, &debugLines_gl_vao);
+		debugLines_gl_vao = debugLines_gl_vbo = ~0U;
+	}
 
 	environmentData.envTexture.Delete();
 	environmentData.envCubemap.Delete();

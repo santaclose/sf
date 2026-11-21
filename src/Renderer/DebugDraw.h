@@ -38,9 +38,5 @@ namespace sf::Renderer::Debug {
 	void AddSkinnedMeshBoundingSphere(const Sphere& sphere);
 
 	const std::vector<LineVertex>& GetLines();
-#ifdef SF_USE_OPENGL
-	void Draw(uint32_t sharedGpuDataUbo);
-#endif
 	void FrameEnd();
-	void Terminate();
 }

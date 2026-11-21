@@ -1,6 +1,7 @@
 #include <Renderer/Renderer.h>
 #include <Renderer/FrustumCulling.h>
 
+#include <algorithm>
 #include <assert.h>
 #include <cstring>
 #include <iostream>
@@ -68,6 +69,17 @@ namespace sf::Renderer
 	std::unordered_map<const sf::Bitmap*, GlTexture> spriteTextures;
 	GlShader spriteShader;
 
+	/* One world space quad rewritten for every bitmap billboard */
+	struct BillboardQuad
+	{
+		uint32_t gl_vertexBuffer;
+		uint32_t gl_indexBuffer;
+		uint32_t gl_vao;
+	};
+	BillboardQuad billboardQuad;
+	std::unordered_map<const sf::Bitmap*, GlTexture> billboardTextures; // with mipmaps, unlike spriteTextures
+	GlShader billboardShader;
+
 	struct SharedGpuData
 	{
 		glm::mat4 modelMatrix;
@@ -111,10 +123,15 @@ namespace sf::Renderer
 		return FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition);
 	}
 
+	float GetCameraDepth(const glm::vec3& point)
+	{
+		return glm::dot(point - sharedGpuData.cameraPosition, cameraForward);
+	}
+
 	float GetPixelsPerWorldUnit(const glm::vec3& point)
 	{
 		float pixelsPerUnit = cameraProjectionScaleY * 0.5f * (float) currentViewportSize.y;
-		return cameraIsPerspective ? pixelsPerUnit / glm::max(glm::dot(point - sharedGpuData.cameraPosition, cameraForward), 1e-4f) : pixelsPerUnit;
+		return cameraIsPerspective ? pixelsPerUnit / glm::max(GetCameraDepth(point), 1e-4f) : pixelsPerUnit;
 	}
 
 	uint32_t boundFramebuffer = 0;
@@ -226,6 +243,33 @@ namespace sf::Renderer
 		glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec2) * 2, (void*)0);
 		glEnableVertexAttribArray(1);
 		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec2) * 2, (void*)sizeof(glm::vec2));
+
+		glBindVertexArray(0);
+	}
+
+	void CreateBillboardGpuData()
+	{
+		Material billboardMat;
+		billboardMat.vertShaderFilePath = "assets/shaders/billboard.vert";
+		billboardMat.fragShaderFilePath = "assets/shaders/sprite.frag";
+		billboardShader.Create(billboardMat, positionUvVertexLayout);
+
+		const uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
+		glGenVertexArrays(1, &billboardQuad.gl_vao);
+		glGenBuffers(1, &billboardQuad.gl_vertexBuffer);
+		glGenBuffers(1, &billboardQuad.gl_indexBuffer);
+
+		glBindVertexArray(billboardQuad.gl_vao);
+		glBindBuffer(GL_ARRAY_BUFFER, billboardQuad.gl_vertexBuffer);
+		glBufferData(GL_ARRAY_BUFFER, 4 * positionUvVertexLayout.GetSize(), nullptr, GL_DYNAMIC_DRAW);
+		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, billboardQuad.gl_indexBuffer);
+		glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
+		glEnableVertexAttribArray(0);
+		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, positionUvVertexLayout.GetSize(),
+			(void*)(uint64_t) positionUvVertexLayout.GetComponentInfo(Buffer::Component::Position)->byteOffset);
+		glEnableVertexAttribArray(1);
+		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, positionUvVertexLayout.GetSize(),
+			(void*)(uint64_t) positionUvVertexLayout.GetComponentInfo(Buffer::Component::UV)->byteOffset);
 
 		glBindVertexArray(0);
 	}
@@ -785,10 +829,55 @@ void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenC
 
 void sf::Renderer::DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, const Transform& transform)
 {
-	static bool reported = false;
-	if (!reported)
-		printf("[Renderer] BitmapBillboard is only supported by the NVRHI renderer\n");
-	reported = true;
+	if (bitmapBillboard.bitmap == nullptr || bitmapBillboard.bitmap->width == 0 || bitmapBillboard.bitmap->height == 0)
+		return;
+	if (!IsBillboardVisible(transform.position, bitmapBillboard.size))
+		return;
+	if (!billboardShader.Initialized())
+		CreateBillboardGpuData();
+
+	/* Mipmapped since billboards are usually seen smaller than the bitmap */
+	if (billboardTextures.find(bitmapBillboard.bitmap) == billboardTextures.end())
+		billboardTextures[bitmapBillboard.bitmap].CreateFromBitmap(*bitmapBillboard.bitmap, GlTexture::ClampToEdge, true);
+
+	glm::vec2 bitmapSize((float) bitmapBillboard.bitmap->width, (float) bitmapBillboard.bitmap->height);
+	/* Half of the quad's width and height so its 4 corners are at size from the center */
+	glm::vec2 billboardHalfSize = bitmapSize * (bitmapBillboard.size / glm::length(bitmapSize));
+	glm::vec3 right = cameraRight * billboardHalfSize.x;
+	glm::vec3 up = cameraUp * billboardHalfSize.y;
+	/* Bitmaps are stored bottom row first, so v goes up like the camera's up axis */
+	const glm::vec2 corners[4] = { { -1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f }, { 1.0f, -1.0f } };
+	uint32_t vertexSize = positionUvVertexLayout.GetSize();
+	std::vector<uint8_t> vertices(4 * vertexSize);
+	for (uint32_t i = 0; i < 4; i++)
+	{
+		*positionUvVertexLayout.Access<glm::vec3>(vertices.data(), Buffer::Component::Position, i) = transform.position + right * corners[i].x + up * corners[i].y;
+		*positionUvVertexLayout.Access<glm::vec2>(vertices.data(), Buffer::Component::UV, i) = corners[i] * 0.5f + 0.5f;
+	}
+
+	billboardShader.Bind();
+	billboardTextures[bitmapBillboard.bitmap].Bind(0);
+	billboardShader.SetUniform1i("bitmap", 0);
+	/* Transparent, hidden behind closer geometry without writing depth */
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(GL_LEQUAL);
+	glDepthMask(GL_FALSE);
+	glDisable(GL_CULL_FACE);
+	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+	glEnable(GL_BLEND);
+	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
+
+	glBindVertexArray(billboardQuad.gl_vao);
+	glBindBuffer(GL_ARRAY_BUFFER, billboardQuad.gl_vertexBuffer);
+	glBufferSubData(GL_ARRAY_BUFFER, 0, vertices.size(), vertices.data());
+	glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
+	glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
+	glBindVertexArray(0);
+	glBindBuffer(GL_ARRAY_BUFFER, 0);
+
+	glDepthFunc(GL_LESS);
+	glDepthMask(GL_TRUE);
 }
 
 void sf::Renderer::DrawVectorBillboard(const VectorBillboard& vectorBillboard, const Transform& transform)
@@ -892,19 +981,36 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				if (base.isEntityEnabled)
 					DrawParticleSystem(particleSystem, transform, deltaTime);
 			}
+			/* Billboards are transparent and do not write depth, so they go after everything else from back to front */
+			struct BillboardDraw
+			{
+				float depth;
+				const BitmapBillboard* bitmapBillboard;
+				const VectorBillboard* vectorBillboard;
+				const Transform* transform;
+			};
+			std::vector<BillboardDraw> billboardDraws;
 			auto bitmapBillboardView = scene->GetRegistry().view<Base, BitmapBillboard, Transform>();
 			for (auto entity : bitmapBillboardView)
 			{
 				auto [base, bitmapBillboard, transform] = bitmapBillboardView.get<Base, BitmapBillboard, Transform>(entity);
 				if (base.isEntityEnabled)
-					DrawBitmapBillboard(bitmapBillboard, transform);
+					billboardDraws.push_back({ GetCameraDepth(transform.position), &bitmapBillboard, nullptr, &transform });
 			}
 			auto vectorBillboardView = scene->GetRegistry().view<Base, VectorBillboard, Transform>();
 			for (auto entity : vectorBillboardView)
 			{
 				auto [base, vectorBillboard, transform] = vectorBillboardView.get<Base, VectorBillboard, Transform>(entity);
 				if (base.isEntityEnabled)
-					DrawVectorBillboard(vectorBillboard, transform);
+					billboardDraws.push_back({ GetCameraDepth(transform.position), nullptr, &vectorBillboard, &transform });
+			}
+			std::sort(billboardDraws.begin(), billboardDraws.end(), [](const BillboardDraw& a, const BillboardDraw& b) { return a.depth > b.depth; });
+			for (const BillboardDraw& billboardDraw : billboardDraws)
+			{
+				if (billboardDraw.bitmapBillboard != nullptr)
+					DrawBitmapBillboard(*billboardDraw.bitmapBillboard, *billboardDraw.transform);
+				else
+					DrawVectorBillboard(*billboardDraw.vectorBillboard, *billboardDraw.transform);
 			}
 			if (debugConfig.colliders)
 			{
@@ -1057,6 +1163,16 @@ void sf::Renderer::Terminate()
 		glDeleteVertexArrays(1, &debugLines_gl_vao);
 		debugLines_gl_vao = debugLines_gl_vbo = ~0U;
 	}
+
+	if (billboardShader.Initialized())
+	{
+		glDeleteBuffers(1, &billboardQuad.gl_vertexBuffer);
+		glDeleteBuffers(1, &billboardQuad.gl_indexBuffer);
+		glDeleteVertexArrays(1, &billboardQuad.gl_vao);
+	}
+	for (auto& pair : billboardTextures)
+		pair.second.Delete();
+	billboardTextures.clear();
 
 	GlVector::Terminate();
 

@@ -39,6 +39,7 @@ sf::Window::Window(const Game::InitData& gameInitData)
 #endif
 #ifdef SF_USE_OPENGL
 	glfwWindowHint(GLFW_SAMPLES, msaaCount);
+	glfwWindowHint(GLFW_STENCIL_BITS, 8); // masks the render targets inside the one being drawn
 #ifdef SF_DEBUG
 	glfwWindowHint(GLFW_OPENGL_DEBUG_CONTEXT, true);
 #endif

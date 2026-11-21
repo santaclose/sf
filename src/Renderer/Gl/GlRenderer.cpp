@@ -134,6 +134,71 @@ namespace sf::Renderer
 		return cameraIsPerspective ? pixelsPerUnit / glm::max(GetCameraDepth(point), 1e-4f) : pixelsPerUnit;
 	}
 
+	void GetRenderTargetRect(const RenderTarget& renderTarget, glm::uvec2& topLeft, glm::uvec2& bottomRight)
+	{
+		topLeft = glm::uvec2(
+			renderTarget.framebuffer.size->x * renderTarget.topLeftOrigin.x + renderTarget.topLeftOffset.x,
+			renderTarget.framebuffer.size->y * renderTarget.topLeftOrigin.y + renderTarget.topLeftOffset.y);
+		bottomRight = glm::uvec2(
+			renderTarget.framebuffer.size->x * renderTarget.bottomRightOrigin.x + renderTarget.bottomRightOffset.x,
+			renderTarget.framebuffer.size->y * renderTarget.bottomRightOrigin.y + renderTarget.bottomRightOffset.y);
+	}
+
+	uint64_t GetRenderTargetArea(const RenderTarget& renderTarget)
+	{
+		glm::uvec2 topLeft, bottomRight;
+		GetRenderTargetRect(renderTarget, topLeft, bottomRight);
+		return (uint64_t) (bottomRight.x - topLeft.x) * (bottomRight.y - topLeft.y);
+	}
+
+	/* Sets the stencil to 1 where the render targets inside renderTargetId are and enables the stencil test,
+	so the cameras drawing to renderTargetId leave them untouched */
+	void MaskContainedRenderTargets(uint32_t renderTargetId)
+	{
+		glDisable(GL_STENCIL_TEST);
+		const RenderTarget& renderTarget = renderTargets[renderTargetId];
+		if (!renderTarget.framebuffer.hasDepth)
+			return;
+		glm::uvec2 topLeft, bottomRight;
+		GetRenderTargetRect(renderTarget, topLeft, bottomRight);
+
+		bool anyMasked = false;
+		glEnable(GL_SCISSOR_TEST);
+		glStencilMask(0xFF);
+		for (uint32_t i = 0; i < renderTargets.size(); i++)
+		{
+			if (i == renderTargetId || renderTargets[i].framebuffer.id[0] != renderTarget.framebuffer.id[0])
+				continue;
+			glm::uvec2 innerTopLeft, innerBottomRight;
+			GetRenderTargetRect(renderTargets[i], innerTopLeft, innerBottomRight);
+			bool contained = glm::all(glm::greaterThanEqual(innerTopLeft, topLeft)) && glm::all(glm::lessThanEqual(innerBottomRight, bottomRight));
+			bool sameRect = innerTopLeft == topLeft && innerBottomRight == bottomRight;
+			bool empty = glm::any(glm::equal(innerTopLeft, innerBottomRight));
+			if (!contained || sameRect || empty)
+				continue;
+
+			/* The scissor set by BindRenderTarget limits the clears to each render target */
+			if (!anyMasked)
+			{
+				glClearStencil(0);
+				glClear(GL_STENCIL_BUFFER_BIT);
+			}
+			anyMasked = true;
+			BindRenderTarget(i);
+			glClearStencil(1);
+			glClear(GL_STENCIL_BUFFER_BIT);
+		}
+		glClearStencil(0);
+		glDisable(GL_SCISSOR_TEST);
+		if (!anyMasked)
+			return;
+		BindRenderTarget(renderTargetId);
+		/* Only draws where the stencil is 0, without changing it */
+		glEnable(GL_STENCIL_TEST);
+		glStencilFunc(GL_EQUAL, 0, 0xFF);
+		glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+	}
+
 	uint32_t boundFramebuffer = 0;
 	void BindFramebufferForDraw(const Framebuffer& framebuffer)
 	{
@@ -445,12 +510,8 @@ void sf::Renderer::BindRenderTarget(uint32_t renderTargetId)
 {
 	assert(renderTargetId < renderTargets.size());
 	RenderTarget& renderTarget = renderTargets[renderTargetId];
-	glm::uvec2 viewportTopLeft = glm::uvec2(
-		renderTarget.framebuffer.size->x * renderTarget.topLeftOrigin.x + renderTarget.topLeftOffset.x,
-		renderTarget.framebuffer.size->y * renderTarget.topLeftOrigin.y + renderTarget.topLeftOffset.y);
-	glm::uvec2 viewportBottomRight = glm::uvec2(
-		renderTarget.framebuffer.size->x * renderTarget.bottomRightOrigin.x + renderTarget.bottomRightOffset.x,
-		renderTarget.framebuffer.size->y * renderTarget.bottomRightOrigin.y + renderTarget.bottomRightOffset.y);
+	glm::uvec2 viewportTopLeft, viewportBottomRight;
+	GetRenderTargetRect(renderTarget, viewportTopLeft, viewportBottomRight);
 	currentViewportSize = glm::uvec2(viewportBottomRight.x - viewportTopLeft.x, viewportBottomRight.y - viewportTopLeft.y);
 	sharedGpuData.renderTargetSize = glm::vec2((float) currentViewportSize.x, (float) currentViewportSize.y);
 	glViewport(viewportTopLeft.x, viewportTopLeft.y, currentViewportSize.x, currentViewportSize.y);
@@ -932,12 +993,15 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 	else
 		glDisable(GL_DEPTH_TEST);
 
-	/* Clear very render target using this framebuffer */
+	/* Clear every render target using this framebuffer, bigger ones first so they do not clear the ones inside them */
+	std::vector<uint32_t> clearOrder;
 	for (uint32_t i = 0; i < renderTargets.size(); i++)
+		if (renderTargets[i].framebuffer.id[0] == framebuffer.id[0])
+			clearOrder.push_back(i);
+	std::stable_sort(clearOrder.begin(), clearOrder.end(), [](uint32_t a, uint32_t b) {
+		return GetRenderTargetArea(renderTargets[a]) > GetRenderTargetArea(renderTargets[b]); });
+	for (uint32_t i : clearOrder)
 	{
-		if (renderTargets[i].framebuffer.id[0] != framebuffer.id[0])
-			continue;
-
 		BindRenderTarget(i);
 		Clear(framebuffer.hasDepth);
 	}
@@ -955,6 +1019,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 				continue;
 
 			BindRenderTarget(camera_.renderTargetId);
+			MaskContainedRenderTargets(camera_.renderTargetId);
 			BindCamera(camera_, transform_);
 
 			glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);
@@ -1027,6 +1092,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 		}
 
 		glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+		glDisable(GL_STENCIL_TEST);
 
 		for (uint32_t i = 0; i < renderTargets.size(); i++) // a bit brute force
 		{

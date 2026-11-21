@@ -475,7 +475,7 @@ namespace sf::Renderer::Nvrhi
 				.setInputLayout(state->inputLayout)
 				.setPrimType(nvrhi::PrimitiveType::TriangleList)
 				.setRenderState(renderState)
-				.addBindingLayout(state->bindingLayout), framebuffer);
+				.addBindingLayout(state->bindingLayout), framebufferInfo);
 			return pipeline;
 		}
 

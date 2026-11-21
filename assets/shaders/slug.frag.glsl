@@ -1,7 +1,10 @@
 #version 450
+#ifdef VULKAN
 #extension GL_EXT_samplerless_texture_functions : require
+#endif
 
-// Vulkan GLSL used by the NVRHI renderer to draw text, VectorImages and VectorBillboards with slughorn.
+// Draws text, VectorImages and VectorBillboards with slughorn, used as is by both renderers,
+// VULKAN is only defined when glslang compiles it for the NVRHI renderer.
 // The slug_ functions are copied from slughorn's example/slughorn-example-glfw.cpp
 // (MIT License, Copyright (c) 2026 AlphaPixel LLC), only the texture names and the end of
 // slug_RenderStroke() changed.
@@ -14,20 +17,31 @@ layout(location = 4) flat in vec4 fGradientX;
 layout(location = 5) flat in vec4 fGradientY;
 layout(location = 6) flat in float fStrokeRadius;
 
+#ifdef VULKAN
 layout(set = 0, binding = 0) uniform texture2D curveTexture;
 layout(set = 0, binding = 1) uniform utexture2D bandTexture;
 layout(set = 0, binding = 2) uniform texture2D gradientTexture;
 layout(set = 0, binding = 3) uniform sampler gradientSampler;
+#define GRADIENT_TEXTURE sampler2D(gradientTexture, gradientSampler)
 
 layout(push_constant) uniform PushConstants
 {
 	mat4 positionToClip;
 	float gradientCount;
 };
+#else
+// texelFetch ignores the sampler state, GlVector.cpp sets the gradient texture to linear and clamp to edge
+layout(binding = 0) uniform sampler2D curveTexture;
+layout(binding = 1) uniform usampler2D bandTexture;
+layout(binding = 2) uniform sampler2D gradientTexture;
+#define GRADIENT_TEXTURE gradientTexture
+
+uniform float gradientCount;
+#endif
 
 layout(location = 0) out vec4 outColor;
 
-// log2 of slughorn::Atlas::DEFAULT_TEXTURE_WIDTH, NvrhiVector.cpp checks every atlas uses it
+// log2 of VectorShapes::AtlasTextureWidth, both renderers check every atlas uses it
 #define TEX_WIDTH 9
 
 // Must match slughorn::Atlas::INDIRECTION_SIZE
@@ -377,7 +391,7 @@ vec4 GetPaintColor()
 	// Like NanoSVG, linear gradients go along y and radial ones along the distance to the center
 	float t = clamp(fGradientY.w < 1.5 ? gradientCoord.y : length(gradientCoord), 0.0, 1.0);
 	vec2 uv = vec2((t * (GRADIENT_STRIP_WIDTH - 1.0) + 0.5) / GRADIENT_STRIP_WIDTH, (fGradientX.w + 0.5) / gradientCount);
-	return textureLod(sampler2D(gradientTexture, gradientSampler), uv, 0.0) * fColor;
+	return textureLod(GRADIENT_TEXTURE, uv, 0.0) * fColor;
 }
 
 void main()

@@ -18,7 +18,7 @@ namespace sf::Renderer::Nvrhi
 	};
 
 	/* Text and VectorGraphics are drawn with slughorn, which evaluates the curves per pixel so they stay sharp at any size.
-	Glyphs come from stb_truetype and are laid out like the OpenGL renderer's sebtext */
+	The glyphs, shapes and text layout come from VectorShapes */
 	void DrawVectorText(const Text& text, const glm::vec2& anchor, const VectorTarget& target);
 	void DrawVectorGraphic(const VectorGraphic& vectorGraphic, const glm::vec2& topLeft, float scale, const VectorTarget& target);
 	/* Draws in world space, depth tested without writing depth. right and down are the world space vectors of one VectorGraphic unit,

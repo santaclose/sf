@@ -16,15 +16,11 @@
 #include <Material.h>
 #include <Defaults.h>
 #include <Bitmap.h>
-#include <Hash.h>
 
 #include <Renderer/Gl/GlSkybox.h>
 #include <Renderer/Gl/GlIbl.h>
 #include <Renderer/Gl/GlMaterial.h>
-
-#include <SebTextFontData.h>
-#include <SebTextTextData.h>
-#include <SebTextRenderData.h>
+#include <Renderer/Gl/GlVector.h>
 
 namespace sf::Renderer
 {
@@ -72,23 +68,6 @@ namespace sf::Renderer
 	std::unordered_map<const sf::Bitmap*, GlTexture> spriteTextures;
 	GlShader spriteShader;
 
-	struct TextGpuData
-	{
-		SebText::TextData textData;
-		uint32_t gl_ssbo_perInstanceData;
-		uint32_t gl_ssbo_bezierData;
-		uint32_t gl_ssbo_glyphMetaData;
-		uint32_t gl_ssbo_lastCharPerLine;
-		uint32_t gl_ubo_layoutData;
-		TextGpuData(const std::string& text, const SebText::FontData& fontData) : textData(text, fontData) {}
-	};
-	MeshGpuData textMeshGpuData = { ~0U, ~0U, ~0U };
-	std::unordered_map<unsigned, SebText::FontData> fontPathToFontData;
-	std::unordered_map<unsigned, std::unordered_map<unsigned, TextGpuData>> fontPathAndStringToTextData;
-	std::vector<SebText::GlyphRenderData> prevGlyphRenderData;
-	SebText::LayoutSettings textLayoutSettings;
-	GlShader textShader;
-
 	struct SharedGpuData
 	{
 		glm::mat4 modelMatrix;
@@ -98,6 +77,9 @@ namespace sf::Renderer
 	};
 	uint32_t sharedGpuData_gl_ubo;
 	SharedGpuData sharedGpuData;
+	glm::vec3 cameraRight, cameraUp, cameraForward;
+	float cameraProjectionScaleY = 1.0f;
+	bool cameraIsPerspective = true;
 
 	std::unordered_map<const SkeletonData*, uint32_t> skeletonSsbos;
 	std::unordered_map<const MeshData*, MeshGpuData> meshGpuData;
@@ -120,6 +102,20 @@ namespace sf::Renderer
 	Material lineMaterial;
 	uint32_t debugLines_gl_vao = ~0U;
 	uint32_t debugLines_gl_vbo = ~0U;
+
+	bool IsBillboardVisible(const glm::vec3& center, float size)
+	{
+		Sphere boundingSphere;
+		boundingSphere.center = center;
+		boundingSphere.radius = size;
+		return FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition);
+	}
+
+	float GetPixelsPerWorldUnit(const glm::vec3& point)
+	{
+		float pixelsPerUnit = cameraProjectionScaleY * 0.5f * (float) currentViewportSize.y;
+		return cameraIsPerspective ? pixelsPerUnit / glm::max(glm::dot(point - sharedGpuData.cameraPosition, cameraForward), 1e-4f) : pixelsPerUnit;
+	}
 
 	uint32_t boundFramebuffer = 0;
 	void BindFramebufferForDraw(const Framebuffer& framebuffer)
@@ -232,35 +228,6 @@ namespace sf::Renderer
 		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(glm::vec2) * 2, (void*)sizeof(glm::vec2));
 
 		glBindVertexArray(0);
-	}
-
-	void CreateTextGpuData(const char* fontPath, const char* string, const SebText::TextRenderData& trd, const SebText::TextData& td)
-	{
-		unsigned fontPathHash = Hash::SimpleStringHash(fontPath);
-		unsigned stringHash = Hash::SimpleStringHash(string);
-
-		std::vector<SebText::InstanceData> instanceData;
-		SebText::CreateInstanceData(instanceData, fontPathAndStringToTextData[fontPathHash].at(stringHash).textData, prevGlyphRenderData, textLayoutSettings);
-
-		glGenBuffers(1, &(fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_perInstanceData));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_perInstanceData);
-		glBufferData(GL_SHADER_STORAGE_BUFFER, instanceData.size() * sizeof(SebText::InstanceData), instanceData.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &(fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_bezierData));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_bezierData);
-		glBufferData(GL_SHADER_STORAGE_BUFFER, trd.BezierPoints.size() * sizeof(glm::vec2), trd.BezierPoints.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &(fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_glyphMetaData));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_glyphMetaData);
-		glBufferData(GL_SHADER_STORAGE_BUFFER, trd.GlyphMetaData.size() * sizeof(int), trd.GlyphMetaData.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &(fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_lastCharPerLine));
-		glBindBuffer(GL_SHADER_STORAGE_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_lastCharPerLine);
-		glBufferData(GL_SHADER_STORAGE_BUFFER, td.LastCharacterPerLine.size() * sizeof(int), td.LastCharacterPerLine.data(), GL_STATIC_DRAW);
-
-		glGenBuffers(1, &(fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ubo_layoutData));
-		glBindBuffer(GL_UNIFORM_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ubo_layoutData);
-		glBufferData(GL_UNIFORM_BUFFER, sizeof(SebText::LayoutSettings), &textLayoutSettings, GL_DYNAMIC_DRAW);
 	}
 
 	GlMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout)
@@ -497,6 +464,12 @@ void sf::Renderer::BindCamera(const Camera& camera, const Transform& cameraTrans
 
 	sharedGpuData.cameraMatrix = cameraProjection * cameraView;
 	sharedGpuData.cameraPosition = cameraTransform.position;
+
+	cameraRight = cameraTransform.Right();
+	cameraUp = cameraTransform.Up();
+	cameraForward = cameraTransform.Forward();
+	cameraProjectionScaleY = cameraProjection[1][1];
+	cameraIsPerspective = camera.perspective;
 
 	GlSkybox::Draw(cameraView, cameraProjection);
 }
@@ -820,103 +793,41 @@ void sf::Renderer::DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, c
 
 void sf::Renderer::DrawVectorBillboard(const VectorBillboard& vectorBillboard, const Transform& transform)
 {
-	static bool reported = false;
-	if (!reported)
-		printf("[Renderer] VectorBillboard is only supported by the NVRHI renderer\n");
-	reported = true;
+	if (vectorBillboard.vectorGraphic == nullptr)
+		return;
+	const glm::vec2& graphicSize = vectorBillboard.vectorGraphic->size;
+	if (graphicSize.x <= 0.0f || graphicSize.y <= 0.0f)
+		return;
+	if (!IsBillboardVisible(transform.position, vectorBillboard.size))
+		return;
+
+	/* Half of the quad's width and height so its 4 corners are at size from the center */
+	glm::vec2 billboardHalfSize = graphicSize * (vectorBillboard.size / glm::length(graphicSize));
+	float worldUnitsPerGraphicUnit = billboardHalfSize.x * 2.0f / graphicSize.x;
+	/* VectorGraphic coordinates start at the top left with y going down */
+	glm::vec3 right = cameraRight * worldUnitsPerGraphicUnit;
+	glm::vec3 down = -cameraUp * worldUnitsPerGraphicUnit;
+	glm::vec3 topLeft = transform.position - cameraRight * billboardHalfSize.x + cameraUp * billboardHalfSize.y;
+	float pixelsPerGraphicUnit = worldUnitsPerGraphicUnit * GetPixelsPerWorldUnit(transform.position);
+	GlVector::DrawGraphicInWorld(*vectorBillboard.vectorGraphic, topLeft, right, down, pixelsPerGraphicUnit, sharedGpuData.cameraMatrix);
 }
 
 void sf::Renderer::DrawVectorImage(const VectorImage& vectorImage, const ScreenCoordinates& screenCoordinates)
 {
-	static bool reported = false;
-	if (!reported)
-		printf("[Renderer] VectorImage is only supported by the NVRHI renderer\n");
-	reported = true;
+	if (vectorImage.vectorGraphic == nullptr)
+		return;
+	glm::vec2 imageSize = vectorImage.vectorGraphic->size * vectorImage.scale;
+	glm::vec2 imageTopLeft = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
+	if (vectorImage.alignmentH != ALIGNMENT_LEFT) imageTopLeft.x -= imageSize.x * (vectorImage.alignmentH * 0.5f);
+	if (vectorImage.alignmentV != ALIGNMENT_LEFT) imageTopLeft.y -= imageSize.y * (vectorImage.alignmentV * 0.5f);
+	imageTopLeft = glm::vec2(glm::round(imageTopLeft.x), glm::round(imageTopLeft.y));
+	GlVector::DrawGraphic(*vectorImage.vectorGraphic, imageTopLeft, vectorImage.scale, glm::vec2(currentViewportSize.x, currentViewportSize.y));
 }
 
 void sf::Renderer::DrawText(const Text& text, const ScreenCoordinates& screenCoordinates)
 {
-	glDisable(GL_DEPTH_TEST);
-	glEnable(GL_BLEND);
-
-	unsigned fontPathHash = Hash::SimpleStringHash(text.fontPath);
-	unsigned stringHash = Hash::SimpleStringHash(text.string);
-	if (fontPathToFontData.find(fontPathHash) == fontPathToFontData.end())
-		fontPathToFontData.insert({ fontPathHash, SebText::FontData(text.fontPath) });
-	if (fontPathAndStringToTextData.find(fontPathHash) == fontPathAndStringToTextData.end() || fontPathAndStringToTextData[fontPathHash].find(stringHash) == fontPathAndStringToTextData[fontPathHash].end())
-	{
-		fontPathAndStringToTextData.insert({ fontPathHash, std::unordered_map<unsigned, TextGpuData>() });
-		fontPathAndStringToTextData[fontPathHash].insert({ stringHash, TextGpuData(text.string, fontPathToFontData.at(fontPathHash)) });
-		SebText::TextData& td = fontPathAndStringToTextData[fontPathHash].at(stringHash).textData;
-		if (td.PrintableCharacters.size() > 0)
-		{
-			SebText::TextRenderData trd = SebText::CreateRenderData(td.UniquePrintableCharacters, fontPathToFontData.at(fontPathHash));
-			prevGlyphRenderData = trd.AllGlyphData;
-			CreateTextGpuData(text.fontPath, text.string, trd, td);
-		}
-	}
-	if (textMeshGpuData.gl_indexBuffer == ~0U)
-	{
-		glGenVertexArrays(1, &textMeshGpuData.gl_vao);
-		glGenBuffers(1, &textMeshGpuData.gl_vertexBuffer);
-		glGenBuffers(1, &textMeshGpuData.gl_indexBuffer);
-
-		glBindVertexArray(textMeshGpuData.gl_vao);
-		glBindBuffer(GL_ARRAY_BUFFER, textMeshGpuData.gl_vertexBuffer);
-
-		// update vertices
-		glBufferData(GL_ARRAY_BUFFER, 4 * sizeof(SebText::Vertex), SebText::MeshVertices, GL_STATIC_DRAW);
-
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, textMeshGpuData.gl_indexBuffer);
-		// update indices to draw
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, 6 * sizeof(unsigned int), SebText::MeshIndices, GL_STATIC_DRAW);
-
-		glEnableVertexAttribArray(0);
-		glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(SebText::Vertex), (void*)0);
-		glEnableVertexAttribArray(1);
-		glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(SebText::Vertex), (void*)(sizeof(glm::vec3)));
-
-		glBindBuffer(GL_ARRAY_BUFFER, textMeshGpuData.gl_vertexBuffer);
-		glBufferData(GL_ARRAY_BUFFER, 4 * sizeof(SebText::Vertex), SebText::MeshVertices, GL_STATIC_DRAW);
-
-		glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, textMeshGpuData.gl_indexBuffer);
-		glBufferData(GL_ELEMENT_ARRAY_BUFFER, 6 * sizeof(unsigned int), SebText::MeshIndices, GL_STATIC_DRAW);
-
-		glBindVertexArray(0);
-	}
-
-	textLayoutSettings.FontSize = text.size;
-	textLayoutSettings.AlignmentH = text.alignmentH;
-	textLayoutSettings.AlignmentV = text.alignmentV;
-	glBindBuffer(GL_UNIFORM_BUFFER, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ubo_layoutData);
-	glBufferData(GL_UNIFORM_BUFFER, sizeof(SebText::LayoutSettings), &textLayoutSettings, GL_DYNAMIC_DRAW);
-
-	if (!textShader.Initialized())
-	{
-		Material textMat;
-		textMat.vertShaderFilePath = "vendor/sebtext/shader.vert";
-		textMat.fragShaderFilePath = "vendor/sebtext/shader.frag";
-		textShader.Create(textMat, positionUvVertexLayout);
-	}
-
-	textShader.Bind();
-	glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
-	glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-	glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE);
-	textShader.SetUniform4fv("textCol", &text.color.r);
-	glm::vec2 targetOffset = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2)screenCoordinates.offset;
-	textShader.SetUniform2fv("globalOffset", &targetOffset.x);
-	textShader.SetUniform1i("lineCount", fontPathAndStringToTextData[fontPathHash].at(stringHash).textData.LineCount);
-
-	glBindVertexArray(textMeshGpuData.gl_vao);
-	glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_perInstanceData);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_bezierData);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_glyphMetaData);
-	glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ssbo_lastCharPerLine);
-	glBindBufferBase(GL_UNIFORM_BUFFER, 5, fontPathAndStringToTextData[fontPathHash].at(stringHash).gl_ubo_layoutData);
-
-	glDrawElementsInstanced(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (void*)0, fontPathAndStringToTextData[fontPathHash].at(stringHash).textData.PrintableCharacters.size());
+	glm::vec2 anchor = screenCoordinates.origin * glm::vec2(currentViewportSize.x, currentViewportSize.y) + (glm::vec2) screenCoordinates.offset;
+	GlVector::DrawText(text, anchor, glm::vec2(currentViewportSize.x, currentViewportSize.y));
 }
 
 sf::Renderer::Debug::Config& sf::Renderer::AccessDebugConfig()
@@ -1048,6 +959,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 
 void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 {
+	GlVector::InvalidateGraphic(vectorGraphic);
 }
 
 void sf::Renderer::InvalidateMeshData(const MeshData& meshData)
@@ -1145,6 +1057,8 @@ void sf::Renderer::Terminate()
 		glDeleteVertexArrays(1, &debugLines_gl_vao);
 		debugLines_gl_vao = debugLines_gl_vbo = ~0U;
 	}
+
+	GlVector::Terminate();
 
 	environmentData.envTexture.Delete();
 	environmentData.envCubemap.Delete();

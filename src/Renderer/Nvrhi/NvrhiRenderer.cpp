@@ -311,12 +311,6 @@ namespace sf::Renderer
 		Nvrhi::GetCommandList()->writeBuffer(gpu->spriteIndexBuffer, indices, sizeof(indices));
 	}
 
-	/* Half of the quad's width and height so its 4 corners are at size from the center */
-	glm::vec2 GetBillboardHalfSize(const glm::vec2& imageSize, float size)
-	{
-		return imageSize * (size / glm::length(imageSize));
-	}
-
 	bool IsBillboardVisible(const glm::vec3& center, float size)
 	{
 		Sphere boundingSphere;
@@ -980,9 +974,11 @@ void sf::Renderer::DrawBitmapBillboard(const BitmapBillboard& bitmapBillboard, c
 		return;
 	CreateSpriteBuffers();
 
-	glm::vec2 halfSize = GetBillboardHalfSize(glm::vec2((float) bitmapBillboard.bitmap->width, (float) bitmapBillboard.bitmap->height), bitmapBillboard.size);
-	glm::vec3 right = cameraRight * halfSize.x;
-	glm::vec3 up = cameraUp * halfSize.y;
+	glm::vec2 bitmapSize((float) bitmapBillboard.bitmap->width, (float) bitmapBillboard.bitmap->height);
+	/* Half of the quad's width and height so its 4 corners are at size from the center */
+	glm::vec2 billboardHalfSize = bitmapSize * (bitmapBillboard.size / glm::length(bitmapSize));
+	glm::vec3 right = cameraRight * billboardHalfSize.x;
+	glm::vec3 up = cameraUp * billboardHalfSize.y;
 	/* Bitmaps are stored bottom row first, so v goes up like the camera's up axis */
 	const glm::vec2 corners[4] = { { -1.0f, -1.0f }, { -1.0f, 1.0f }, { 1.0f, 1.0f }, { 1.0f, -1.0f } };
 	uint32_t vertexSize = positionUvVertexLayout.GetSize();
@@ -1011,12 +1007,13 @@ void sf::Renderer::DrawVectorBillboard(const VectorBillboard& vectorBillboard, c
 	if (!IsBillboardVisible(transform.position, vectorBillboard.size))
 		return;
 
-	glm::vec2 halfSize = GetBillboardHalfSize(graphicSize, vectorBillboard.size);
-	float worldUnitsPerGraphicUnit = halfSize.x * 2.0f / graphicSize.x;
+	/* Half of the quad's width and height so its 4 corners are at size from the center */
+	glm::vec2 billboardHalfSize = graphicSize * (vectorBillboard.size / glm::length(graphicSize));
+	float worldUnitsPerGraphicUnit = billboardHalfSize.x * 2.0f / graphicSize.x;
 	/* VectorGraphic coordinates start at the top left with y going down */
 	glm::vec3 right = cameraRight * worldUnitsPerGraphicUnit;
 	glm::vec3 down = -cameraUp * worldUnitsPerGraphicUnit;
-	glm::vec3 topLeft = transform.position - cameraRight * halfSize.x + cameraUp * halfSize.y;
+	glm::vec3 topLeft = transform.position - cameraRight * billboardHalfSize.x + cameraUp * billboardHalfSize.y;
 	float pixelsPerGraphicUnit = worldUnitsPerGraphicUnit * GetPixelsPerWorldUnit(transform.position);
 	Nvrhi::DrawVectorGraphicInWorld(*vectorBillboard.vectorGraphic, topLeft, right, down, pixelsPerGraphicUnit, sharedGpuData.cameraMatrix,
 		gpu->stencilMode, { gpu->surface->framebuffer, gpu->viewport, glm::vec2(currentViewportSize.x, currentViewportSize.y) });

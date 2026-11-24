@@ -323,13 +323,28 @@ namespace sf
 				if (EntityIntersect::RayMesh(origin, dir, houses[i].entity, &rh) && rh.distance < hitDistance)
 					hitDistance = rh.distance;
 			}
-			for (float t = 0.5f; t < hitDistance; t += 0.5f)
-			{
+			/* March in steps to the first point below the terrain, then halve the last step around it so the distance
+			doesn't snap to the step size. Points off the terrain count as above it */
+			auto belowTerrain = [&](float t) {
 				glm::vec3 p = origin + dir * t;
 				float terrainY;
-				terrain.Sample(p, terrainY);
-				if (p.y < terrainY)
-					return t;
+				return terrain.Sample(p, terrainY) && p.y < terrainY;
+			};
+			const float step = 0.5f;
+			for (float t = step; t < hitDistance; t += step)
+			{
+				if (!belowTerrain(t))
+					continue;
+				float above = t - step, below = t;
+				for (int i = 0; i < 10; i++)
+				{
+					float middle = (above + below) * 0.5f;
+					if (belowTerrain(middle))
+						below = middle;
+					else
+						above = middle;
+				}
+				return below;
 			}
 			return hitDistance;
 		}

@@ -49,6 +49,22 @@ namespace sf::EntityIntersect {
 		return collider.data.meshData->GetBoundingAAB().ApplyTransform(entity.GetComponent<Transform>());
 	}
 
+	/* World space AAB containing the collider, mesh colliders use their mesh's bounding box */
+	inline AAB GetWorldBounds(Entity entity)
+	{
+		switch (entity.GetComponent<Collider>().mode)
+		{
+		case CollisionMode::Sphere: return BoundingAAB(GetWorldSphere(entity));
+		case CollisionMode::Capsule: return BoundingAAB(GetWorldCapsule(entity));
+		case CollisionMode::Box: return BoundingAAB(GetWorldBox(entity));
+		case CollisionMode::MeshBoundingSphere: return BoundingAAB(GetWorldMeshBoundingSphere(entity));
+		case CollisionMode::MeshBoundingAAB:
+		case CollisionMode::Mesh: return BoundingAAB(GetWorldMeshBoundingBox(entity));
+		}
+		assert(false);
+		return AAB();
+	}
+
 	/* World space shape against a mesh entity, the shape is moved into the mesh's space instead of moving every vertex */
 	inline bool SphereMesh(const Sphere& worldSpaceSphere, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
 	{

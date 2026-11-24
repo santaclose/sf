@@ -60,4 +60,27 @@ namespace sf
 			return box.ApplyTransform(transform);
 		}
 	};
+
+	/* Smallest AABs containing each shape */
+	inline AAB BoundingAAB(const Sphere& sphere)
+	{
+		return { sphere.center - sphere.radius, sphere.center + sphere.radius };
+	}
+
+	inline AAB BoundingAAB(const Capsule& capsule)
+	{
+		return { glm::min(capsule.centerA, capsule.centerB) - capsule.radius, glm::max(capsule.centerA, capsule.centerB) + capsule.radius };
+	}
+
+	inline AAB BoundingAAB(const Box& box)
+	{
+		/* Each world axis gets the box's half sizes projected on it */
+		glm::mat3 rotation = glm::mat3_cast(box.orientation);
+		glm::vec3 halfSize = box.size * 0.5f;
+		glm::vec3 halfExtent =
+			glm::abs(rotation[0]) * halfSize.x +
+			glm::abs(rotation[1]) * halfSize.y +
+			glm::abs(rotation[2]) * halfSize.z;
+		return { box.center - halfExtent, box.center + halfExtent };
+	}
 }

@@ -27,6 +27,9 @@ namespace sf {
 
 		bool IsEnabled();
 		void SetEnabled(bool value);
+		/* Adds the collider to the scene's collision grid, call it once the Collider and Transform are final. The
+		entity must not move after, DestroyEntity removes it */
+		void MakeStatic();
 		inline Scene* GetScene() const { return scene; }
 
 		template<typename T, typename... Args>

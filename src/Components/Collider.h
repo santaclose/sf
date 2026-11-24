@@ -35,4 +35,11 @@ namespace sf
 		CollisionMode mode;
 		ColliderData data;
 	};
+
+	/* Marks an entity whose collider is in its scene's collision grid, added by Entity::MakeStatic. worldBounds are
+	the bounds it was inserted with, so it's removed from the same cells even if it moved since */
+	struct StaticCollider
+	{
+		AAB worldBounds;
+	};
 }

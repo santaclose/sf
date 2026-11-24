@@ -1,6 +1,8 @@
 #include "Entity.h"
 
 #include <Components/Base.h>
+#include <Components/Collider.h>
+#include <EntityIntersect.h>
 
 // void (*sf::Entity::OnComponentAddCallback)(Entity) = nullptr;
 
@@ -18,4 +20,13 @@ bool sf::Entity::IsEnabled()
 void sf::Entity::SetEnabled(bool value)
 {
 	scene->GetRegistry().get<Base>(entityHandle).isEntityEnabled = value;
+}
+
+void sf::Entity::MakeStatic()
+{
+	assert(HasComponent<Collider>() && HasComponent<Transform>());
+	assert(!HasComponent<StaticCollider>());
+	AAB worldBounds = EntityIntersect::GetWorldBounds(*this);
+	scene->collisionGrid.Insert(entityHandle, worldBounds);
+	AddComponent<StaticCollider>().worldBounds = worldBounds;
 }

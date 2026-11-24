@@ -2,6 +2,7 @@
 
 #include "Entity.h"
 #include <Components/Base.h>
+#include <Components/Collider.h>
 
 entt::registry& sf::Scene::GetRegistry()
 {
@@ -29,7 +30,37 @@ sf::Entity sf::Scene::CreateEntity()
 
 void sf::Scene::DestroyEntity(Entity entity)
 {
+	if (const StaticCollider* staticCollider = registry.try_get<StaticCollider>(entity))
+		collisionGrid.Remove(entity, staticCollider->worldBounds);
 	registry.destroy(entity);
+}
+
+void sf::Scene::ToEntities(const std::vector<entt::entity>& handles, std::vector<Entity>& out)
+{
+	out.clear();
+	for (entt::entity handle : handles)
+		out.push_back({ handle, this });
+}
+
+void sf::Scene::QueryStaticColliders(const AAB& bounds, std::vector<Entity>& out)
+{
+	collisionGrid.Query(bounds, queryHandles);
+	ToEntities(queryHandles, out);
+}
+
+void sf::Scene::QueryStaticColliders(const glm::vec3& origin, const glm::vec3& dir, float maxDistance, std::vector<Entity>& out)
+{
+	collisionGrid.Query(origin, dir, maxDistance, queryHandles);
+	ToEntities(queryHandles, out);
+}
+
+void sf::Scene::SetCollisionCellSize(float cellSize)
+{
+	collisionGrid.Clear();
+	collisionGrid.SetCellSize(cellSize);
+	registry.view<StaticCollider>().each([&](entt::entity entity, const StaticCollider& staticCollider) {
+		collisionGrid.Insert(entity, staticCollider.worldBounds);
+	});
 }
 
 std::unordered_set<sf::Scene*>& sf::Scene::GetScenes()

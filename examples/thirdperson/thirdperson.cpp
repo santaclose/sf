@@ -101,6 +101,8 @@ namespace sf
 		std::vector<BuildingData> houses;
 
 		std::vector<Entity> trees;
+		/* Static colliders found by the last collision grid query */
+		std::vector<Entity> nearbyColliders;
 		glm::vec3 targetGimbalRotation;
 
 		float cameraDistance;
@@ -318,9 +320,11 @@ namespace sf
 		{
 			float hitDistance = MAX_SHOT_DISTANCE;
 			Geometry::RayHit rh;
-			for (int i = 0; i < houses.size(); i++)
+			scene.QueryStaticColliders(origin, dir, hitDistance, nearbyColliders);
+			for (Entity other : nearbyColliders)
 			{
-				if (EntityIntersect::RayMesh(origin, dir, houses[i].entity, &rh) && rh.distance < hitDistance)
+				/* Only houses, which have mesh colliders */
+				if (other.GetComponent<Collider>().mode == CollisionMode::Mesh && EntityIntersect::RayMesh(origin, dir, other, &rh) && rh.distance < hitDistance)
 					hitDistance = rh.distance;
 			}
 			/* March in steps to the first point below the terrain, then halve the last step around it so the distance
@@ -914,6 +918,7 @@ namespace sf
 						t.position = glm::vec3(cursor.x, 0.0f, cursor.y);
 						t.rotation = glm::quat(glm::vec3(0.0f, -areaRotation, 0.0f));
 						terrain.Sample(t.position, t.position.y);
+						houses[houses.size() - 1 - i].entity.MakeStatic();
 						m.uniformOverrides[0]["aoSampler"].p = &buildingAoBitmaps[buildingToUseIndex];
 						m.uniformOverrides[0]["aoSamplerOrigin"].p = &buildingAoData[buildingToUseIndex].origin;
 						m.uniformOverrides[0]["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
@@ -941,6 +946,7 @@ namespace sf
 							Collider& ho_col = houseObjects.back().AddComponent<Collider>();
 							ho_col.mode = CollisionMode::MeshBoundingAAB;
 							ho_col.data.meshData = hom::GetLodsByType(marker.name)->sourceMesh;
+							houseObjects.back().MakeStatic();
 						}
 					}
 				}
@@ -985,9 +991,11 @@ namespace sf
 					t.rotation = glm::quat(glm::vec3(0.0f, Math::Pi * 2.0f * Random::Float(), 0.0f));
 					t.scale = 0.75 * (Random::Float() + 1.0);
 
-					for (const BuildingData& h : houses)
+					scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(trees.back()), nearbyColliders);
+					for (Entity other : nearbyColliders)
 					{
-						if (EntityIntersect::Intersect(h.entity, trees.back()))
+						/* Only houses, which have mesh colliders */
+						if (other.GetComponent<Collider>().mode == CollisionMode::Mesh && EntityIntersect::Intersect(other, trees.back()))
 							treeIsInAvailablePlace = false;
 					}
 				}
@@ -997,6 +1005,7 @@ namespace sf
 				treeCollider.data.capsule.centerA = glm::vec3(0.0f, 0.0f, 0.0f);
 				treeCollider.data.capsule.centerB = glm::vec3(0.0f, 2.0f, 0.0f);
 				treeCollider.data.capsule.radius = 0.2f * t.scale;
+				trees.back().MakeStatic();
 			}
 		}
 
@@ -1334,49 +1343,21 @@ namespace sf
 
 			uint32_t outNCount;
 			Geometry::ContactData outCd[4];
-			for (int i = 0; i < houses.size(); i++)
+			scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(shanyung), nearbyColliders);
+			for (Entity other : nearbyColliders)
 			{
-				if (EntityIntersect::Intersect(shanyung, houses[i].entity, 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(shanyung, other, 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
 						glm::vec3 flatCapsuleNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatTriNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
+						glm::vec3 flatOtherNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
 
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatTriNormal, glm::vec3(0.0f, 0.0f, 1.0f));
+						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatOtherNormal, glm::vec3(0.0f, 0.0f, 1.0f));
 						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatCapsuleNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatTriNormal) < 0.0f && glm::dot(flatCapsuleNormal, flatTriNormal) < -0.777f)
-							disp -= glm::dot(disp, flatTriNormal) * flatTriNormal;
+						if (glm::dot(disp, flatOtherNormal) < 0.0f && glm::dot(flatCapsuleNormal, flatOtherNormal) < -0.777f)
+							disp -= glm::dot(disp, flatOtherNormal) * flatOtherNormal;
 					}
-				}
-			}
-			for (int i = 0; i < houseObjects.size(); i++)
-			{
-				if (EntityIntersect::Intersect(shanyung, houseObjects[i], 4, &outNCount, outCd))
-				{
-					for (uint32_t i = 0; i < outNCount; i++)
-					{
-						glm::vec3 flatCapsuleNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatTriNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
-
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatTriNormal, glm::vec3(0.0f, 0.0f, 1.0f));
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatCapsuleNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatTriNormal) < 0.0f && glm::dot(flatCapsuleNormal, flatTriNormal) < -0.777f)
-							disp -= glm::dot(disp, flatTriNormal) * flatTriNormal;
-					}
-				}
-			}
-			for (int i = 0; i < TREE_COUNT; i++)
-			{
-				if (EntityIntersect::Intersect(shanyung, trees[i], 4, &outNCount, outCd))
-				{
-					glm::vec3 flatNormalA = glm::normalize(glm::vec3(outCd[0].normalA.x, 0.0f, outCd[0].normalA.z));
-					glm::vec3 flatNormalB = glm::normalize(glm::vec3(outCd[0].normalB.x, 0.0f, outCd[0].normalB.z));
-
-					Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatNormalA, glm::vec3(0.0f, 0.0f, 1.0f));
-					Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatNormalB, glm::vec3(1.0f, 0.0f, 0.0f));
-					if (glm::dot(disp, flatNormalB) < 0.0f && glm::dot(flatNormalA, flatNormalB) < -0.777f)
-						disp -= glm::dot(disp, flatNormalB) * flatNormalB;
 				}
 			}
 			e_t.position += disp;
@@ -1439,52 +1420,26 @@ namespace sf
 			bool collidedWithWall = false;
 			uint32_t outNCount;
 			Geometry::ContactData outCd[4];
-			for (int i = 0; i < houses.size(); i++)
+			scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(foxCol), nearbyColliders);
+			for (Entity other : nearbyColliders)
 			{
-				if (EntityIntersect::Intersect(foxCol, houses[i].entity, 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(foxCol, other, 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
 						glm::vec3 flatSphereNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatTriNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
+						glm::vec3 flatOtherNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
 
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatTriNormal, glm::vec3(0.0f, 0.0f, 1.0f));
+						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatOtherNormal, glm::vec3(0.0f, 0.0f, 1.0f));
 						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatSphereNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatTriNormal) < 0.0f && glm::dot(flatSphereNormal, flatTriNormal) < -0.777f)
+						if (glm::dot(disp, flatOtherNormal) < 0.0f && glm::dot(flatSphereNormal, flatOtherNormal) < -0.777f)
 						{
-							disp -= glm::dot(disp, flatTriNormal) * flatTriNormal;
-							collidedWithWall = true;
+							disp -= glm::dot(disp, flatOtherNormal) * flatOtherNormal;
+							/* Walls are the houses, which have mesh colliders */
+							if (other.GetComponent<Collider>().mode == CollisionMode::Mesh)
+								collidedWithWall = true;
 						}
 					}
-				}
-			}
-			for (int i = 0; i < houseObjects.size(); i++)
-			{
-				if (EntityIntersect::Intersect(foxCol, houseObjects[i], 4, &outNCount, outCd))
-				{
-					for (uint32_t i = 0; i < outNCount; i++)
-					{
-						glm::vec3 flatCapsuleNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatTriNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
-
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatTriNormal, glm::vec3(0.0f, 0.0f, 1.0f));
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatCapsuleNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatTriNormal) < 0.0f && glm::dot(flatCapsuleNormal, flatTriNormal) < -0.777f)
-							disp -= glm::dot(disp, flatTriNormal) * flatTriNormal;
-					}
-				}
-			}
-			for (int i = 0; i < TREE_COUNT; i++)
-			{
-				if (EntityIntersect::Intersect(foxCol, trees[i], 4, &outNCount, outCd))
-				{
-					glm::vec3 flatNormalA = glm::normalize(glm::vec3(outCd[0].normalA.x, 0.0f, outCd[0].normalA.z));
-					glm::vec3 flatNormalB = glm::normalize(glm::vec3(outCd[0].normalB.x, 0.0f, outCd[0].normalB.z));
-
-					Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatNormalA, glm::vec3(0.0f, 0.0f, 1.0f));
-					Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatNormalB, glm::vec3(1.0f, 0.0f, 0.0f));
-					if (glm::dot(disp, flatNormalB) < 0.0f && glm::dot(flatNormalA, flatNormalB) < -0.777f)
-						disp -= glm::dot(disp, flatNormalB) * flatNormalB;
 				}
 			}
 			e_t.position += disp;

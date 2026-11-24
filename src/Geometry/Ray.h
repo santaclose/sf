@@ -263,7 +263,7 @@ namespace sf::Geometry
 		else
 			orientedCapsule = capsule;
 
-		/* Convert problem into sphere against multiple triangles */
+		/* Convert problem into sphere against triangular prism */
 		glm::vec3 capsuleDisp = orientedCapsule.centerB - orientedCapsule.centerA;
 		glm::vec3 triAmoved = triA + capsuleDisp;
 		glm::vec3 triBmoved = triB + capsuleDisp;

@@ -2,6 +2,8 @@
 
 #include "Shapes.h"
 
+#include <utility>
+
 namespace sf::Geometry
 {
 	inline glm::vec3 ClosestPointPointSegment(
@@ -80,10 +82,7 @@ namespace sf::Geometry
 		const glm::vec3& point,
 		const glm::vec3& boxMin, const glm::vec3& boxMax)
 	{
-		return glm::vec3(
-			glm::clamp(point.x, boxMin.x, boxMax.x),
-			glm::clamp(point.y, boxMin.y, boxMax.y),
-			glm::clamp(point.z, boxMin.z, boxMax.z));
+		return glm::clamp(point, boxMin, boxMax);
 	}
 
 	inline glm::vec3 ClosestPointPointBox(
@@ -204,136 +203,64 @@ namespace sf::Geometry
 		}
 	}
 
+	/* The squared distance from the segment to the box sums, over the axes where the segment point is outside the box,
+	its squared distance to that face's plane. Between the points where the segment crosses face planes those axes don't
+	change, so the distance is a quadratic there and each piece is minimized exactly */
 	inline void ClosestPointsSegmentAAB(
 		const glm::vec3& segA, const glm::vec3& segB,
 		const glm::vec3& boxMin, const glm::vec3& boxMax,
 		glm::vec3& outSegment, glm::vec3& outAAB, bool& intersects)
-	{		
-		// segA is closer to inner face
-		if (
-			(segA.x > boxMax.x && segA.y >= boxMin.y && segA.y <= boxMax.y && segA.z >= boxMin.z && segA.z <= boxMax.z && (segB.x - segA.x) > 0.0f) ||
-			(segA.x < boxMin.x && segA.y >= boxMin.y && segA.y <= boxMax.y && segA.z >= boxMin.z && segA.z <= boxMax.z && (segB.x - segA.x) < 0.0f) ||
-			(segA.y > boxMax.y && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.z >= boxMin.z && segA.z <= boxMax.z && (segB.y - segA.y) > 0.0f) ||
-			(segA.y < boxMin.y && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.z >= boxMin.z && segA.z <= boxMax.z && (segB.y - segA.y) < 0.0f) ||
-			(segA.z > boxMax.z && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.y >= boxMin.y && segA.y <= boxMax.y && (segB.z - segA.z) > 0.0f) ||
-			(segA.z < boxMin.z && segA.x >= boxMin.x && segA.x <= boxMax.x && segA.y >= boxMin.y && segA.y <= boxMax.y && (segB.z - segA.z) < 0.0f))
+	{
+		glm::vec3 segDisp = segB - segA;
+
+		/* Segment parameters where it crosses a face plane, sorted */
+		float pieceEnds[8] = { 0.0f, 1.0f };
+		uint32_t pieceEndCount = 2;
+		for (int axis = 0; axis < 3; axis++)
 		{
-			outAAB = glm::clamp(segA, boxMin, boxMax);
-			outSegment = segA;
-			intersects = false;
+			if (segDisp[axis] == 0.0f)
+				continue;
+			float planeTs[2] = { (boxMin[axis] - segA[axis]) / segDisp[axis], (boxMax[axis] - segA[axis]) / segDisp[axis] };
+			for (float t : planeTs)
+				if (t > 0.0f && t < 1.0f)
+					pieceEnds[pieceEndCount++] = t;
 		}
-		// segB is closer to inner face
-		else if (
-			(segB.x > boxMax.x && segB.y >= boxMin.y && segB.y <= boxMax.y && segB.z >= boxMin.z && segB.z <= boxMax.z && (segA.x - segB.x) > 0.0f) ||
-			(segB.x < boxMin.x && segB.y >= boxMin.y && segB.y <= boxMax.y && segB.z >= boxMin.z && segB.z <= boxMax.z && (segA.x - segB.x) < 0.0f) ||
-			(segB.y > boxMax.y && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.z >= boxMin.z && segB.z <= boxMax.z && (segA.y - segB.y) > 0.0f) ||
-			(segB.y < boxMin.y && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.z >= boxMin.z && segB.z <= boxMax.z && (segA.y - segB.y) < 0.0f) ||
-			(segB.z > boxMax.z && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.y >= boxMin.y && segB.y <= boxMax.y && (segA.z - segB.z) > 0.0f) ||
-			(segB.z < boxMin.z && segB.x >= boxMin.x && segB.x <= boxMax.x && segB.y >= boxMin.y && segB.y <= boxMax.y && (segA.z - segB.z) < 0.0f))
+		for (uint32_t i = 1; i < pieceEndCount; i++)
+			for (uint32_t j = i; j > 0 && pieceEnds[j - 1] > pieceEnds[j]; j--)
+				std::swap(pieceEnds[j - 1], pieceEnds[j]);
+
+		outSegment = segA;
+		outAAB = glm::clamp(segA, boxMin, boxMax);
+		float bestDistance2 = glm::distance2(outSegment, outAAB);
+		for (uint32_t i = 0; i + 1 < pieceEndCount; i++)
 		{
-			outAAB = glm::clamp(segB, boxMin, boxMax);
-			outSegment = segB;
-			intersects = false;
-		}
-		// closest point in every edge
-		else
-		{
-			glm::vec3 corners[8];
-			corners[0] = boxMin;
-			corners[1] = glm::vec3(boxMax.x, boxMin.y, boxMin.z);
-			corners[2] = glm::vec3(boxMax.x, boxMin.y, boxMax.z);
-			corners[3] = glm::vec3(boxMin.x, boxMin.y, boxMax.z);
-
-			corners[4] = glm::vec3(boxMin.x, boxMax.y, boxMin.z);
-			corners[5] = glm::vec3(boxMax.x, boxMax.y, boxMin.z);
-			corners[6] = boxMax;
-			corners[7] = glm::vec3(boxMin.x, boxMax.y, boxMax.z);
-
-			glm::vec3 outAABArray[12];
-			glm::vec3 outSegmentArray[12];
-			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[1], outSegmentArray[0], outAABArray[0]);
-			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[2], outSegmentArray[1], outAABArray[1]);
-			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[3], outSegmentArray[2], outAABArray[2]);
-			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[0], outSegmentArray[3], outAABArray[3]);
-			ClosestPointsSegmentSegment(segA, segB, corners[4], corners[5], outSegmentArray[4], outAABArray[4]);
-			ClosestPointsSegmentSegment(segA, segB, corners[5], corners[6], outSegmentArray[5], outAABArray[5]);
-			ClosestPointsSegmentSegment(segA, segB, corners[6], corners[7], outSegmentArray[6], outAABArray[6]);
-			ClosestPointsSegmentSegment(segA, segB, corners[7], corners[4], outSegmentArray[7], outAABArray[7]);
-			ClosestPointsSegmentSegment(segA, segB, corners[0], corners[4], outSegmentArray[8], outAABArray[8]);
-			ClosestPointsSegmentSegment(segA, segB, corners[1], corners[5], outSegmentArray[9], outAABArray[9]);
-			ClosestPointsSegmentSegment(segA, segB, corners[2], corners[6], outSegmentArray[10], outAABArray[10]);
-			ClosestPointsSegmentSegment(segA, segB, corners[3], corners[7], outSegmentArray[11], outAABArray[11]);
-
-			int closest = 0;
-			float distanceSquared = glm::distance2(outSegmentArray[0], outAABArray[0]);
-			for (int i = 1; i < 12; i++)
+			float t0 = pieceEnds[i], t1 = pieceEnds[i + 1];
+			/* The faces outside of which the piece lies, its middle tells */
+			glm::vec3 middle = segA + segDisp * ((t0 + t1) * 0.5f);
+			float quadratic = 0.0f, linear = 0.0f;
+			for (int axis = 0; axis < 3; axis++)
 			{
-				float d2 = glm::distance2(outSegmentArray[i], outAABArray[i]);
-				if (d2 < distanceSquared)
-				{
-					closest = i;
-					distanceSquared = d2;
-				}
+				float plane;
+				if (middle[axis] < boxMin[axis])
+					plane = boxMin[axis];
+				else if (middle[axis] > boxMax[axis])
+					plane = boxMax[axis];
+				else
+					continue;
+				quadratic += segDisp[axis] * segDisp[axis];
+				linear += segDisp[axis] * (segA[axis] - plane);
 			}
-
-			outAAB = outAABArray[closest];
-			outSegment = outSegmentArray[closest];
-			intersects = false;
-			for (int i = 0; i < 12; i++)
+			float t = quadratic > 0.0f ? glm::clamp(-linear / quadratic, t0, t1) : t0;
+			glm::vec3 segmentPoint = segA + segDisp * t;
+			glm::vec3 aabPoint = glm::clamp(segmentPoint, boxMin, boxMax);
+			float distance2 = glm::distance2(segmentPoint, aabPoint);
+			if (distance2 < bestDistance2)
 			{
-				if (outSegmentArray[i].x >= boxMin.x && outSegmentArray[i].x <= boxMax.x &&
-					outSegmentArray[i].y >= boxMin.y && outSegmentArray[i].y <= boxMax.y &&
-					outSegmentArray[i].z >= boxMin.z && outSegmentArray[i].z <= boxMax.z)
-				{
-					intersects = true;
-					return;
-				}
+				bestDistance2 = distance2;
+				outSegment = segmentPoint;
+				outAAB = aabPoint;
 			}
 		}
-	}
-
-	inline glm::vec2 ClosestPointPointSegment2D(
-		const glm::vec2& point,
-		const glm::vec2& segA, const glm::vec2& segB)
-	{
-		glm::vec2 ab = segB - segA;
-		glm::vec2 ap = point - segA;
-		float l2 = glm::dot(ab, ab);
-
-		if (l2 < 0.00001f)
-			return segA;
-
-		float t = glm::dot(ab, ap) / l2;
-		t = glm::clamp(t, 0.0f, 1.0f);
-		return segA + t * ab;
-	}
-
-	inline glm::vec2 ClosestPointPointTriangle2D(
-		const glm::vec2& point,
-		const glm::vec2& triA, const glm::vec2& triB, const glm::vec2& triC)
-	{
-		float abp = Math::Cross2D(triB - triA, point - triA);
-		float bcp = Math::Cross2D(triC - triB, point - triB);
-		float cap = Math::Cross2D(triA - triC, point - triC);
-
-		if (abp < 0.0f && bcp < 0.0f)
-			return triB;
-
-		if (bcp < 0.0f && cap < 0.0f)
-			return triC;
-
-		if (cap < 0.0f && abp < 0.0f)
-			return triA;
-
-		if (abp < 0.0f)
-			return ClosestPointPointSegment2D(point, triA, triB);
-
-		if (bcp < 0.0f)
-			return ClosestPointPointSegment2D(point, triB, triC);
-
-		if (cap < 0.0f)
-			return ClosestPointPointSegment2D(point, triC, triA);
-
-		return point;
+		intersects = bestDistance2 == 0.0f;
 	}
 }

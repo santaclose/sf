@@ -5,79 +5,86 @@
 
 #include <MeshData.h>
 
+#include <glm/glm.hpp>
+#include <limits>
+
 namespace sf::Geometry
 {
+	namespace Internal
+	{
+		/* Crosses of nearly parallel edges have a noisy direction and are skipped, a face axis covers them */
+		constexpr float SeparatingAxisMinLength2 = 1e-10f;
+
+		/* Separating axis tests: two convex shapes are apart if their projections on some axis don't overlap. Overlapping on
+		every candidate axis means they intersect, and the axis with the least overlap is the shortest way to push them apart,
+		which gives the contact normal and depth */
+		struct SeparatingAxisTest
+		{
+			float depth = std::numeric_limits<float>::max();
+			glm::vec3 normal = glm::vec3(0.0f);
+
+			/* A projects on axis to [minA, maxA] and B to [minB, maxB], axis is normalized. Returns false if they are apart,
+			otherwise keeps the axis if it has the least overlap so far, with normal pointing from A to B */
+			inline bool Test(const glm::vec3& axis, float minA, float maxA, float minB, float maxB)
+			{
+				float overlapPositive = maxA - minB; // pushing B towards +axis
+				float overlapNegative = maxB - minA; // pushing B towards -axis
+				float overlap = glm::min(overlapPositive, overlapNegative);
+				if (overlap <= 0.0f)
+					return false;
+				if (overlap < depth)
+				{
+					depth = overlap;
+					normal = overlapPositive < overlapNegative ? axis : -axis;
+				}
+				return true;
+			}
+		};
+
+		/* Half the length of the box's projection on axis, axes are the box's unit axes */
+		inline float BoxProjectionRadius(const glm::vec3 axes[3], const glm::vec3& halfSize, const glm::vec3& axis)
+		{
+			return
+				halfSize.x * glm::abs(glm::dot(axes[0], axis)) +
+				halfSize.y * glm::abs(glm::dot(axes[1], axis)) +
+				halfSize.z * glm::abs(glm::dot(axes[2], axis));
+		}
+	}
+
+	inline bool IntersectPlaneSegment(
+		const glm::vec3& planePoint, const glm::vec3& planeNormal,
+		const glm::vec3& segA, const glm::vec3& segB,
+		glm::vec3* out = nullptr)
+	{
+		glm::vec3 segDisp = segB - segA;
+		float ratio = glm::dot(planePoint - segA, planeNormal) / glm::dot(segDisp, planeNormal);
+		if (out != nullptr)
+			*out = segA + segDisp * ratio;
+		return ratio >= 0.0f && ratio <= 1.0f;
+	}
+
+	inline bool IntersectTriangleSegment(
+		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
+		const glm::vec3& segA, const glm::vec3& segB,
+		glm::vec3* out = nullptr)
+	{
+		glm::vec3 normal = glm::cross(triB - triA, triC - triA);
+		glm::vec3 planePoint;
+		if (!IntersectPlaneSegment(triA, normal, segA, segB, &planePoint))
+			return false;
+		if (!PointLandsInTriangle(planePoint, triA, triB, triC))
+			return false;
+		if (out != nullptr)
+			*out = planePoint;
+		return true;
+	}
+
 	struct ContactData
 	{
 		glm::vec3 normalA;
 		glm::vec3 normalB;
 		float depth;
 	};
-
-	inline bool IntersectSegmentRectangle2D(
-		const glm::vec2& segA, const glm::vec2& segB,
-		const glm::vec2& boxMin, const glm::vec2& boxMax)
-	{
-		float t0 = 0, t1 = 1;
-		float dx = segB.x - segA.x, dy = segB.y - segA.y;
-
-		float pArray[4] = { -dx, dx, -dy, dy };
-		float qArray[4] = { -(boxMin.x - segA.x), (boxMax.x - segA.x), -(boxMin.y - segA.y), (boxMax.y - segA.y) };
-
-		for (int edge = 0; edge < 4; edge++)
-		{
-			float r = qArray[edge] / pArray[edge];
-
-			if (pArray[edge] == 0 && qArray[edge] < 0)
-				return false;
-
-			if (pArray[edge] < 0)
-			{
-				if (r > t1)
-					return false;
-				else if
-					(r > t0) t0 = r;
-			}
-			else if (pArray[edge] > 0)
-			{
-				if (r < t0)
-					return false;
-				else if (r < t1)
-					t1 = r;
-			}
-		}
-		return true;
-	}
-
-	inline bool IntersectCircleCircle2D(
-		const glm::vec2& centerA, float radiusA,
-		const glm::vec2& centerB, float radiusB,
-		glm::vec2& outA, glm::vec2& outB)
-	{
-		glm::vec2 d = centerB - centerA;
-		float distSq = glm::dot(d, d);
-
-		if (distSq <= 1e-12f)
-			return false;
-
-		float dist = glm::sqrt(distSq);
-		if (dist > radiusA + radiusB || dist < glm::abs(radiusA - radiusB))
-			return false;
-
-		float a = (radiusA * radiusA - radiusB * radiusB + distSq) / (2.0f * dist);
-
-		float hSq = radiusA * radiusA - a * a;
-		if (hSq < 0.0f)
-			hSq = 0.0f; // clamp precision error
-
-		float h = glm::sqrt(hSq); // the unavoidable sqrt
-		glm::vec2 mid = centerA + (a / dist) * d;
-		glm::vec2 perp(-d.y / dist, d.x / dist);
-		outA = mid + h * perp;
-		outB = mid - h * perp;
-
-		return true;
-	}
 
 	inline bool IntersectSphereSphere(
 		const Sphere& sphereA,
@@ -122,6 +129,43 @@ namespace sf::Geometry
 		return false;
 	}
 
+	inline bool IntersectSphereBox(
+		const Sphere& sphere,
+		const Box& box,
+		ContactData* out = nullptr)
+	{
+		assert(sphere.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
+		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
+		glm::vec3 localSphereCenter = undoRotationQuat * (sphere.center - box.center);
+		glm::vec3 halfSize = box.size * 0.5f;
+		glm::vec3 closestPoint = ClosestPointPointAAB(localSphereCenter, -halfSize, halfSize);
+		float dis2 = glm::distance2(localSphereCenter, closestPoint);
+		if (dis2 >= sphere.radius * sphere.radius)
+			return false;
+		if (out != nullptr)
+		{
+			glm::vec3 localNormal;
+			if (dis2 > 1e-12f)
+			{
+				float dis = glm::sqrt(dis2);
+				localNormal = (localSphereCenter - closestPoint) / dis;
+				out->depth = sphere.radius - dis;
+			}
+			else
+			{
+				/* The center is inside, there is no direction to the closest point, push out through the closest face */
+				glm::vec3 distanceToFace = halfSize - glm::abs(localSphereCenter);
+				int axis = distanceToFace.x < distanceToFace.y ? (distanceToFace.x < distanceToFace.z ? 0 : 2) : (distanceToFace.y < distanceToFace.z ? 1 : 2);
+				localNormal = glm::vec3(0.0f);
+				localNormal[axis] = localSphereCenter[axis] < 0.0f ? -1.0f : 1.0f;
+				out->depth = glm::max(distanceToFace[axis], 0.0f) + sphere.radius;
+			}
+			out->normalB = box.orientation * localNormal;
+			out->normalA = -out->normalB;
+		}
+		return true;
+	}
+
 	inline bool IntersectSphereTriangle(
 		const Sphere& sphere,
 		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
@@ -137,53 +181,6 @@ namespace sf::Geometry
 				out->normalA = glm::normalize(closestPointInTriangle - sphere.center);
 				out->normalB = glm::normalize(glm::cross(triB - triA, triC - triB));
 				out->depth = sphere.radius - glm::sqrt(dis2);
-			}
-			return true;
-		}
-		return false;
-	}
-
-	inline bool IntersectCapsuleCapsule(
-		const Capsule& capsuleA,
-		const Capsule& capsuleB,
-		ContactData* out = nullptr)
-	{
-		assert(capsuleA.radius >= 0.0f && capsuleB.radius >= 0.0f);
-		glm::vec3 a, b;
-		ClosestPointsSegmentSegment(capsuleA.centerA, capsuleA.centerB, capsuleB.centerA, capsuleB.centerB, a, b);
-		float radiusSum = capsuleA.radius + capsuleB.radius;
-		float dis2 = glm::distance2(a, b);
-		if (dis2 < radiusSum * radiusSum)
-		{
-			if (out != nullptr)
-			{
-				out->normalA = glm::normalize(b - a);
-				out->normalB = -out->normalA;
-				out->depth = radiusSum - glm::sqrt(dis2);
-			}
-			return true;
-		}
-		return false;
-	}
-
-	inline bool IntersectCapsuleTriangle(
-		const Capsule& capsule,
-		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
-		ContactData* out = nullptr)
-	{
-		assert(capsule.radius >= 0.0f);
-		glm::vec3 a, b;
-		ClosestPointsSegmentTriangle(capsule.centerA, capsule.centerB, triA, triB, triC, a, b);
-		float dis2 = glm::distance2(a, b);
-		float radius2 = capsule.radius * capsule.radius;
-		if (dis2 < radius2)
-		{
-			if (out != nullptr)
-			{
-				out->normalB = glm::normalize(glm::cross(triB - triA, triC - triB));
-				/* The segment goes through the triangle, there is no direction between the closest points */
-				out->normalA = dis2 > 1e-12f ? glm::normalize(b - a) : -out->normalB;
-				out->depth = capsule.radius - glm::sqrt(dis2);
 			}
 			return true;
 		}
@@ -222,6 +219,112 @@ namespace sf::Geometry
 		else
 			return *outCount > 0;
 	}
+
+	inline bool IntersectCapsuleCapsule(
+		const Capsule& capsuleA,
+		const Capsule& capsuleB,
+		ContactData* out = nullptr)
+	{
+		assert(capsuleA.radius >= 0.0f && capsuleB.radius >= 0.0f);
+		glm::vec3 a, b;
+		ClosestPointsSegmentSegment(capsuleA.centerA, capsuleA.centerB, capsuleB.centerA, capsuleB.centerB, a, b);
+		float radiusSum = capsuleA.radius + capsuleB.radius;
+		float dis2 = glm::distance2(a, b);
+		if (dis2 < radiusSum * radiusSum)
+		{
+			if (out != nullptr)
+			{
+				out->normalA = glm::normalize(b - a);
+				out->normalB = -out->normalA;
+				out->depth = radiusSum - glm::sqrt(dis2);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	/* Like IntersectSphereBox, with the segment's closest point to the box as the sphere center */
+	inline bool IntersectCapsuleBox(const Capsule& capsule, const Box& box, ContactData* out = nullptr)
+	{
+		assert(capsule.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
+		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
+		glm::vec3 localCapsuleA = undoRotationQuat * (capsule.centerA - box.center);
+		glm::vec3 localCapsuleB = undoRotationQuat * (capsule.centerB - box.center);
+		glm::vec3 halfSize = box.size * 0.5f;
+
+		glm::vec3 closestSegmentPoint, closestAABPoint;
+		bool segmentIntersectsAAB;
+		ClosestPointsSegmentAAB(localCapsuleA, localCapsuleB, -halfSize, halfSize, closestSegmentPoint, closestAABPoint, segmentIntersectsAAB);
+		float dis2 = glm::distance2(closestSegmentPoint, closestAABPoint);
+		if (dis2 >= capsule.radius * capsule.radius)
+			return false;
+		if (out != nullptr)
+		{
+			glm::vec3 localNormal;
+			if (dis2 > 1e-12f)
+			{
+				float dis = glm::sqrt(dis2);
+				localNormal = (closestSegmentPoint - closestAABPoint) / dis;
+				out->depth = capsule.radius - dis;
+			}
+			else
+			{
+				/* The segment goes into the box, there is no direction between the closest points. Push it out along the
+				separating axis with the least overlap: the box's axes and their crosses with the segment. The capsule's
+				projection is the segment's grown by the radius, so every axis overlaps by at least the radius */
+				glm::vec3 segDisp = localCapsuleB - localCapsuleA;
+				glm::vec3 boxAxes[3] = { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) };
+				glm::vec3 candidates[6];
+				uint32_t candidateCount = 0;
+				for (uint32_t i = 0; i < 3; i++)
+				{
+					candidates[candidateCount++] = boxAxes[i];
+					glm::vec3 c = glm::cross(segDisp, boxAxes[i]);
+					float length2 = glm::length2(c);
+					if (length2 > Internal::SeparatingAxisMinLength2 * glm::length2(segDisp))
+						candidates[candidateCount++] = c / glm::sqrt(length2);
+				}
+				Internal::SeparatingAxisTest sat;
+				for (uint32_t i = 0; i < candidateCount; i++)
+				{
+					float boxRadius = glm::dot(halfSize, glm::abs(candidates[i]));
+					float pA = glm::dot(localCapsuleA, candidates[i]);
+					float pB = glm::dot(localCapsuleB, candidates[i]);
+					sat.Test(candidates[i], -boxRadius, boxRadius, glm::min(pA, pB) - capsule.radius, glm::max(pA, pB) + capsule.radius);
+				}
+				localNormal = sat.normal;
+				out->depth = sat.depth;
+			}
+			out->normalB = box.orientation * localNormal;
+			out->normalA = -out->normalB;
+		}
+		return true;
+	}
+
+	inline bool IntersectCapsuleTriangle(
+		const Capsule& capsule,
+		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
+		ContactData* out = nullptr)
+	{
+		assert(capsule.radius >= 0.0f);
+		glm::vec3 a, b;
+		ClosestPointsSegmentTriangle(capsule.centerA, capsule.centerB, triA, triB, triC, a, b);
+		float dis2 = glm::distance2(a, b);
+		float radius2 = capsule.radius * capsule.radius;
+		if (dis2 < radius2)
+		{
+			if (out != nullptr)
+			{
+				out->normalB = glm::normalize(glm::cross(triB - triA, triC - triB));
+				/* The segment goes through the triangle, there is no direction between the closest points */
+				out->normalA = dis2 > 1e-12f ? glm::normalize(b - a) : -out->normalB;
+				out->depth = capsule.radius - glm::sqrt(dis2);
+			}
+			return true;
+		}
+		return false;
+	}
+
 	inline bool IntersectCapsuleMesh(
 		const Capsule& capsule,
 		const MeshData& meshData,
@@ -255,295 +358,123 @@ namespace sf::Geometry
 			return *outCount > 0;
 	}
 
-	inline bool IntersectPlaneSegment(
-		const glm::vec3& planePoint, const glm::vec3& planeNormal,
-		const glm::vec3& segA, const glm::vec3& segB,
-		glm::vec3* out = nullptr)
+	inline bool IntersectBoxBox(const Box& boxA, const Box& boxB, ContactData* out = nullptr)
 	{
-		glm::vec3 segDisp = segB - segA;
-		float ratio = glm::dot(planePoint - segA, planeNormal) / glm::dot(segDisp, planeNormal);
-		if (out != nullptr)
-			*out = segA + segDisp * ratio;
-		return ratio >= 0.0f && ratio <= 1.0f;
-	}
+		assert(boxA.size.x >= 0.0f && boxA.size.y >= 0.0f && boxA.size.z >= 0.0f);
+		assert(boxB.size.x >= 0.0f && boxB.size.y >= 0.0f && boxB.size.z >= 0.0f);
+		glm::vec3 axesA[3] = { boxA.orientation * glm::vec3(1.0f, 0.0f, 0.0f), boxA.orientation * glm::vec3(0.0f, 1.0f, 0.0f), boxA.orientation * glm::vec3(0.0f, 0.0f, 1.0f) };
+		glm::vec3 axesB[3] = { boxB.orientation * glm::vec3(1.0f, 0.0f, 0.0f), boxB.orientation * glm::vec3(0.0f, 1.0f, 0.0f), boxB.orientation * glm::vec3(0.0f, 0.0f, 1.0f) };
+		glm::vec3 halfSizeA = boxA.size * 0.5f;
+		glm::vec3 halfSizeB = boxB.size * 0.5f;
+		glm::vec3 centerDisp = boxB.center - boxA.center;
 
-	inline bool IntersectTriangleSegment(
-		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
-		const glm::vec3& segA, const glm::vec3& segB,
-		glm::vec3* out = nullptr)
-	{
-		glm::vec3 normal = glm::cross(triB - triA, triC - triA);
-		glm::vec3 planePoint;
-		if (!IntersectPlaneSegment(triA, normal, segA, segB, &planePoint))
-			return false;
-		if (!PointLandsInTriangle(planePoint, triA, triB, triC))
-			return false;
+		glm::vec3 candidates[15];
+		uint32_t candidateCount = 0;
+		for (uint32_t i = 0; i < 3; i++)
+		{
+			candidates[candidateCount++] = axesA[i];
+			candidates[candidateCount++] = axesB[i];
+		}
+		for (uint32_t i = 0; i < 3; i++)
+		{
+			for (uint32_t j = 0; j < 3; j++)
+			{
+				glm::vec3 edgeCross = glm::cross(axesA[i], axesB[j]);
+				float length2 = glm::length2(edgeCross);
+				if (length2 > Internal::SeparatingAxisMinLength2)
+					candidates[candidateCount++] = edgeCross / glm::sqrt(length2);
+			}
+		}
+
+		/* A is centered at 0 on each axis, B at its center's projection */
+		Internal::SeparatingAxisTest sat;
+		for (uint32_t i = 0; i < candidateCount; i++)
+		{
+			float radiusA = Internal::BoxProjectionRadius(axesA, halfSizeA, candidates[i]);
+			float radiusB = Internal::BoxProjectionRadius(axesB, halfSizeB, candidates[i]);
+			float centerB = glm::dot(centerDisp, candidates[i]);
+			if (!sat.Test(candidates[i], -radiusA, radiusA, centerB - radiusB, centerB + radiusB))
+				return false;
+		}
 		if (out != nullptr)
-			*out = planePoint;
+		{
+			out->normalA = sat.normal;
+			out->normalB = -sat.normal;
+			out->depth = sat.depth;
+		}
 		return true;
 	}
 
-	inline bool IntersectAABSegment(
-		const glm::vec3& boxMin, const glm::vec3& boxMax,
-		const glm::vec3& segA, const glm::vec3& segB)
-	{
-		if (PointInAAB(segA, boxMin, boxMax) || PointInAAB(segB, boxMin, boxMax))
-			return true;
-
-		const glm::vec3* planePoints[6] = { &boxMin, &boxMin, &boxMin, &boxMax, &boxMax, &boxMax };
-		glm::vec3 planeNormals[6] = {
-			{ -1.0f, 0.0f, 0.0f }, { 0.0f, -1.0f, 0.0f, }, { 0.0f, 0.0f, -1.0f },
-			{ 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, }, { 0.0f, 0.0f, 1.0f } };
-
-		for (uint32_t i = 0; i < 6; i++)
-		{
-			glm::vec3 planePoint;
-			if (!IntersectPlaneSegment(*planePoints[i], planeNormals[i], segA, segB, &planePoint))
-				continue;
-
-			bool insideQuad;
-			if (planeNormals[i].x != 0.0f)
-			{
-				insideQuad =
-					boxMin.y < planePoint.y && boxMax.y > planePoint.y &&
-					boxMin.z < planePoint.z && boxMax.z > planePoint.z;
-			}
-			else if (planeNormals[i].y != 0.0f)
-			{
-				insideQuad =
-					boxMin.x < planePoint.x && boxMax.x > planePoint.x &&
-					boxMin.z < planePoint.z && boxMax.z > planePoint.z;
-			}
-			else
-			{
-				insideQuad =
-					boxMin.x < planePoint.x && boxMax.x > planePoint.x &&
-					boxMin.y < planePoint.y && boxMax.y > planePoint.y;
-			}
-			if (insideQuad)
-				return true;
-		}
-		return false;
-	}
-
-	inline bool IntersectAABTriangle(
-		const glm::vec3& boxMin, const glm::vec3& boxMax,
-		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC)
-	{
-		if (PointInAAB(triA, boxMin, boxMax) ||
-			PointInAAB(triB, boxMin, boxMax) ||
-			PointInAAB(triC, boxMin, boxMax))
-			return true;
-
-		if (IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMin.y, boxMin.z), glm::vec3(boxMin.x, boxMin.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMin.y, boxMax.z), glm::vec3(boxMax.x, boxMin.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMin.y, boxMax.z), glm::vec3(boxMax.x, boxMin.y, boxMin.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMin.y, boxMin.z), glm::vec3(boxMin.x, boxMin.y, boxMin.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMax.y, boxMin.z), glm::vec3(boxMin.x, boxMax.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMax.y, boxMax.z), glm::vec3(boxMax.x, boxMax.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMax.y, boxMax.z), glm::vec3(boxMax.x, boxMax.y, boxMin.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMax.y, boxMin.z), glm::vec3(boxMin.x, boxMax.y, boxMin.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMin.y, boxMin.z), glm::vec3(boxMin.x, boxMax.y, boxMin.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMin.x, boxMin.y, boxMax.z), glm::vec3(boxMin.x, boxMax.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMin.y, boxMax.z), glm::vec3(boxMax.x, boxMax.y, boxMax.z)) ||
-			IntersectTriangleSegment(triA, triB, triC, glm::vec3(boxMax.x, boxMin.y, boxMin.z), glm::vec3(boxMax.x, boxMax.y, boxMin.z)))
-			return true;
-
-		if (IntersectAABSegment(boxMin, boxMax, triA, triB) ||
-			IntersectAABSegment(boxMin, boxMax, triB, triC) ||
-			IntersectAABSegment(boxMin, boxMax, triC, triA))
-			return true;
-
-		return false;
-	}
-
-	inline bool IntersectAABAnyBoxSegment(const glm::vec3& boxMin, const glm::vec3& boxMax, const Box& boxCol)
-	{
-		glm::vec3 edges[12][2];
-		edges[0][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[0][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[1][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[1][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[2][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[2][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[3][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[3][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[4][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[4][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[5][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[5][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[6][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[6][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[7][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[7][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[8][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[8][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[9][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[9][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, -boxCol.size.z * 0.5f));
-		edges[10][0] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[10][1] = boxCol.center + (boxCol.orientation * glm::vec3(-boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[11][0] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, -boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-		edges[11][1] = boxCol.center + (boxCol.orientation * glm::vec3(+boxCol.size.x * 0.5f, +boxCol.size.y * 0.5f, +boxCol.size.z * 0.5f));
-
-		for (int i = 0; i < 12; i++)
-		{
-			bool xyIntersects = IntersectSegmentRectangle2D(
-				glm::vec2(edges[i][0].x, edges[i][0].y), glm::vec2(edges[i][1].x, edges[i][1].y),
-				glm::vec2(boxMin.x, boxMin.y), glm::vec2(boxMax.x, boxMax.y));
-			bool xzIntersects = IntersectSegmentRectangle2D(
-				glm::vec2(edges[i][0].x, edges[i][0].z), glm::vec2(edges[i][1].x, edges[i][1].z),
-				glm::vec2(boxMin.x, boxMin.z), glm::vec2(boxMax.x, boxMax.z));
-			bool zyIntersects = IntersectSegmentRectangle2D(
-				glm::vec2(edges[i][0].z, edges[i][0].y), glm::vec2(edges[i][1].z, edges[i][1].y),
-				glm::vec2(boxMin.z, boxMin.y), glm::vec2(boxMax.z, boxMax.y));
-
-			if (xzIntersects && xyIntersects && zyIntersects)
-				return true;
-		}
-		return false;
-	}
-
-	inline bool IntersectBoxBox(const Box& boxA, const Box& boxB)
-	{
-		// Need to test both cases: AAB vs Box and Box vs AAB because AAB can be completely inside the box
-		// and IntersectAABAnyBoxSegment will be false
-		glm::quat undoRotationQuatA = glm::conjugate(boxA.orientation);
-		glm::quat undoRotationQuatB = glm::conjugate(boxB.orientation);
-		Box bRelativeToA;
-		bRelativeToA.size = boxB.size;
-		bRelativeToA.center = undoRotationQuatA * (boxB.center - boxA.center);
-		bRelativeToA.orientation = undoRotationQuatA * boxB.orientation;
-		Box aRelativeToB;
-		aRelativeToB.size = boxA.size;
-		aRelativeToB.center = undoRotationQuatB * (boxA.center - boxB.center);
-		aRelativeToB.orientation = undoRotationQuatB * boxA.orientation;
-		return IntersectAABAnyBoxSegment(-boxA.size * 0.5f, boxA.size * 0.5f, bRelativeToA) || IntersectAABAnyBoxSegment(-boxB.size * 0.5f, boxB.size * 0.5f, aRelativeToB);
-	}
-
-	inline bool IntersectTriangleTriangle(
-		const glm::vec3& tri0A, const glm::vec3& tri0B, const glm::vec3& tri0C,
-		const glm::vec3& tri1A, const glm::vec3& tri1B, const glm::vec3& tri1C)
-	{
-		return
-			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1A, tri1B) ||
-			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1B, tri1C) ||
-			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1C, tri1A) ||
-			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0A, tri0B) ||
-			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0B, tri0C) ||
-			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0C, tri0A);
-	}
 	inline bool IntersectBoxTriangle(
 		const Box& box,
-		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC)
+		const glm::vec3& triA, const glm::vec3& triB, const glm::vec3& triC,
+		ContactData* out = nullptr)
 	{
+		assert(box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
 		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
-		glm::vec3 localTriA = undoRotationQuat * (triA - box.center);
-		glm::vec3 localTriB = undoRotationQuat * (triB - box.center);
-		glm::vec3 localTriC = undoRotationQuat * (triC - box.center);
+		glm::vec3 localTri[3] = {
+			undoRotationQuat * (triA - box.center),
+			undoRotationQuat * (triB - box.center),
+			undoRotationQuat * (triC - box.center) };
+		glm::vec3 triEdges[3] = { localTri[1] - localTri[0], localTri[2] - localTri[1], localTri[0] - localTri[2] };
+		glm::vec3 boxAxes[3] = { glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f) };
+		glm::vec3 halfSize = box.size * 0.5f;
 
-		glm::vec3 boxMin = -box.size * 0.5f;
-		glm::vec3 boxMax = box.size * 0.5f;
-		return IntersectAABTriangle(boxMin, boxMax, localTriA, localTriB, localTriC);
-	}
-	inline bool IntersectSphereBox(const Sphere& sphere, const Box& box)
-	{
-		assert(sphere.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
-		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
-		glm::vec3 localSphereCenter = undoRotationQuat * (sphere.center - box.center);
-		glm::vec3 closestPoint = glm::clamp(localSphereCenter, -box.size * 0.5f, box.size * 0.5f);
-		float dis2 = glm::distance2(localSphereCenter, closestPoint);
-		return dis2 < sphere.radius * sphere.radius;
-	}
-	inline bool IntersectCapsuleBox(const Capsule& capsule, const Box& box)
-	{
-		assert(capsule.radius >= 0.0f && box.size.x >= 0.0f && box.size.y >= 0.0f && box.size.z >= 0.0f);
-		glm::quat undoRotationQuat = glm::conjugate(box.orientation);
-		glm::vec3 localCapsuleA = undoRotationQuat * (capsule.centerA - box.center);
-		glm::vec3 localCapsuleB = undoRotationQuat * (capsule.centerB - box.center);
+		glm::vec3 candidates[13];
+		uint32_t candidateCount = 0;
+		for (uint32_t i = 0; i < 3; i++)
+			candidates[candidateCount++] = boxAxes[i];
+		/* Triangle edges aren't unit length, so the threshold is relative to the crossed vectors' lengths */
+		auto addCross = [&](const glm::vec3& u, const glm::vec3& v) {
+			glm::vec3 c = glm::cross(u, v);
+			float length2 = glm::length2(c);
+			if (length2 > Internal::SeparatingAxisMinLength2 * glm::length2(u) * glm::length2(v))
+				candidates[candidateCount++] = c / glm::sqrt(length2);
+		};
+		addCross(triEdges[0], triEdges[1]);
+		for (uint32_t i = 0; i < 3; i++)
+			for (uint32_t j = 0; j < 3; j++)
+				addCross(boxAxes[i], triEdges[j]);
 
-		glm::vec3 boxMin = -box.size * 0.5f;
-		glm::vec3 boxMax = box.size * 0.5f;
-
-		glm::vec3 closestSegmentPoint, closestAABPoint;
-		bool segmentIntersectsAAB;
-		ClosestPointsSegmentAAB(localCapsuleA, localCapsuleB, boxMin, boxMax, closestSegmentPoint, closestAABPoint, segmentIntersectsAAB);
-		return segmentIntersectsAAB || glm::distance2(closestSegmentPoint, closestAABPoint) <= (capsule.radius * capsule.radius);
+		Internal::SeparatingAxisTest sat;
+		for (uint32_t i = 0; i < candidateCount; i++)
+		{
+			float radius = glm::dot(halfSize, glm::abs(candidates[i]));
+			float p0 = glm::dot(localTri[0], candidates[i]);
+			float p1 = glm::dot(localTri[1], candidates[i]);
+			float p2 = glm::dot(localTri[2], candidates[i]);
+			if (!sat.Test(candidates[i], -radius, radius, glm::min(p0, glm::min(p1, p2)), glm::max(p0, glm::max(p1, p2))))
+				return false;
+		}
+		if (out != nullptr)
+		{
+			out->normalA = box.orientation * sat.normal;
+			out->normalB = glm::normalize(glm::cross(triB - triA, triC - triB));
+			out->depth = sat.depth;
+		}
+		return true;
 	}
-	inline bool IntersectBoxMesh(const Box& box, const MeshData& meshData)
+
+	inline bool IntersectBoxMesh(
+		const Box& box,
+		const MeshData& meshData,
+		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
 	{
-		uint32_t j;
-		for (j = 0; j < meshData.indexCount; j += 3)
+		if (outMax > 0)
+			*outCount = 0;
+		for (uint32_t j = 0; j < meshData.indexCount; j += 3)
 		{
 			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 0]);
 			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 1]);
 			const glm::vec3* c = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[j + 2]);
-			if (IntersectBoxTriangle(box, *a, *b, *c))
-				break;
-		}
-		return j < meshData.indexCount;
-	}
-
-	/* Corner i of ComputeBoxCorners, bit 0 is x, bit 1 is y and bit 2 is z.
-	Counter clockwise seen from outside, so the triangle normals point out of the box */
-	constexpr uint32_t BoxTriangles[12][3] = {
-		{ 0, 4, 6 }, { 0, 6, 2 }, // -x
-		{ 1, 3, 7 }, { 1, 7, 5 }, // +x
-		{ 0, 1, 5 }, { 0, 5, 4 }, // -y
-		{ 2, 6, 7 }, { 2, 7, 3 }, // +y
-		{ 0, 2, 3 }, { 0, 3, 1 }, // -z
-		{ 4, 5, 7 }, { 4, 7, 6 }, // +z
-	};
-
-	inline void ComputeBoxCorners(const Box& box, glm::vec3 outCorners[8])
-	{
-		for (uint32_t i = 0; i < 8; i++)
-		{
-			glm::vec3 unitCorner = glm::vec3((i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.5f : -0.5f);
-			outCorners[i] = box.center + box.orientation * (unitCorner * box.size);
-		}
-	}
-
-	/* For a sphere of radius radius centered at point, the contact pushes it out through the closest face */
-	inline bool PointInBox(const glm::vec3& point, const Box& box, float radius = 0.0f, ContactData* out = nullptr)
-	{
-		glm::vec3 halfSize = box.size * 0.5f;
-		glm::vec3 localPoint = glm::conjugate(box.orientation) * (point - box.center);
-		glm::vec3 distanceToFace = halfSize - glm::abs(localPoint);
-		if (distanceToFace.x <= 0.0f || distanceToFace.y <= 0.0f || distanceToFace.z <= 0.0f)
-			return false;
-		if (out != nullptr)
-		{
-			int axis = distanceToFace.x < distanceToFace.y ? (distanceToFace.x < distanceToFace.z ? 0 : 2) : (distanceToFace.y < distanceToFace.z ? 1 : 2);
-			glm::vec3 localNormal = glm::vec3(0.0f);
-			localNormal[axis] = localPoint[axis] < 0.0f ? -1.0f : 1.0f;
-			out->normalB = box.orientation * localNormal;
-			out->normalA = -out->normalB;
-			out->depth = distanceToFace[axis] + radius;
-		}
-		return true;
-	}
-
-	/* Runs triangleTest(a, b, c, ContactData*) on each box triangle, ContactData* is nullptr when outMax is 0 */
-	template<typename TriangleTest>
-	inline bool TestBoxTriangles(const Box& box, TriangleTest triangleTest, uint32_t outMax, uint32_t* outCount, ContactData* out)
-	{
-		glm::vec3 corners[8];
-		ComputeBoxCorners(box, corners);
-		if (outMax > 0)
-			*outCount = 0;
-		for (uint32_t i = 0; i < 12; i++)
-		{
-			const glm::vec3& a = corners[BoxTriangles[i][0]];
-			const glm::vec3& b = corners[BoxTriangles[i][1]];
-			const glm::vec3& c = corners[BoxTriangles[i][2]];
 			if (outMax == 0)
 			{
-				if (triangleTest(a, b, c, nullptr))
+				if (IntersectBoxTriangle(box, *a, *b, *c))
 					return true;
 			}
 			else
 			{
-				if (triangleTest(a, b, c, &out[*outCount]))
+				if (IntersectBoxTriangle(box, *a, *b, *c, &out[*outCount]))
 				{
 					(*outCount)++;
 					if (*outCount == outMax)
@@ -557,71 +488,16 @@ namespace sf::Geometry
 			return *outCount > 0;
 	}
 
-	/* The box as 12 triangles so contacts can be computed like for meshes */
-	inline bool IntersectSphereBoxTriangles(
-		const Sphere& sphere,
-		const Box& box,
-		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
+	inline bool IntersectTriangleTriangle(
+		const glm::vec3& tri0A, const glm::vec3& tri0B, const glm::vec3& tri0C,
+		const glm::vec3& tri1A, const glm::vec3& tri1B, const glm::vec3& tri1C)
 	{
-		if (!IntersectSphereSphere(sphere, Sphere{ box.center, glm::length(box.size) * 0.5f }))
-			return false;
-		/* With the center inside, triangle contacts would push the sphere further in, push it out through the closest face instead */
-		if (PointInBox(sphere.center, box, sphere.radius, outMax > 0 ? out : nullptr))
-		{
-			if (outMax > 0)
-				*outCount = 1;
-			return true;
-		}
-		return TestBoxTriangles(box, [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, ContactData* contact) {
-			return IntersectSphereTriangle(sphere, a, b, c, contact);
-		}, outMax, outCount, out);
-	}
-
-	inline bool IntersectCapsuleBoxTriangles(
-		const Capsule& capsule,
-		const Box& box,
-		uint32_t outMax = 0, uint32_t* outCount = nullptr, ContactData* out = nullptr)
-	{
-		if (!IntersectSphereCapsule(Sphere{ box.center, glm::length(box.size) * 0.5f }, capsule))
-			return false;
-		/* Like the sphere, an end inside the box pushes out through the closest face, the deeper end wins */
-		ContactData contactA, contactB;
-		bool insideA = PointInBox(capsule.centerA, box, capsule.radius, &contactA);
-		bool insideB = PointInBox(capsule.centerB, box, capsule.radius, &contactB);
-		if (insideA || insideB)
-		{
-			if (outMax > 0)
-			{
-				out[0] = insideA && (!insideB || contactA.depth > contactB.depth) ? contactA : contactB;
-				*outCount = 1;
-			}
-			return true;
-		}
-		return TestBoxTriangles(box, [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, ContactData* contact) {
-			return IntersectCapsuleTriangle(capsule, a, b, c, contact);
-		}, outMax, outCount, out);
-	}
-
-	inline bool IntersectBoxBoxTriangles(const Box& boxA, const Box& boxB)
-	{
-		if (!IntersectSphereSphere(Sphere{ boxA.center, glm::length(boxA.size) * 0.5f }, Sphere{ boxB.center, glm::length(boxB.size) * 0.5f }))
-			return false;
-		glm::vec3 cornersA[8], cornersB[8];
-		ComputeBoxCorners(boxA, cornersA);
-		ComputeBoxCorners(boxB, cornersB);
-		/* One box inside the other */
-		if (PointInBox(cornersA[0], boxB) || PointInBox(cornersB[0], boxA))
-			return true;
-		for (uint32_t i = 0; i < 12; i++)
-		{
-			for (uint32_t j = 0; j < 12; j++)
-			{
-				if (IntersectTriangleTriangle(
-					cornersA[BoxTriangles[i][0]], cornersA[BoxTriangles[i][1]], cornersA[BoxTriangles[i][2]],
-					cornersB[BoxTriangles[j][0]], cornersB[BoxTriangles[j][1]], cornersB[BoxTriangles[j][2]]))
-					return true;
-			}
-		}
-		return false;
+		return
+			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1A, tri1B) ||
+			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1B, tri1C) ||
+			IntersectTriangleSegment(tri0A, tri0B, tri0C, tri1C, tri1A) ||
+			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0A, tri0B) ||
+			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0B, tri0C) ||
+			IntersectTriangleSegment(tri1A, tri1B, tri1C, tri0C, tri0A);
 	}
 }

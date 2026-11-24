@@ -58,15 +58,4 @@ namespace sf::Geometry
 			point.x > boxMin.x && point.y > boxMin.y && point.z > boxMin.z &&
 			point.x < boxMax.x && point.y < boxMax.y && point.z < boxMax.z;
 	}
-
-	inline bool PointInTriangle2D(
-		const glm::vec2& point,
-		const glm::vec2& triA, const glm::vec2& triB, const glm::vec2& triC)
-	{
-		float abp = Math::Cross2D(triB - triA, point - triA);
-		float bcp = Math::Cross2D(triC - triB, point - triB);
-		float cap = Math::Cross2D(triA - triC, point - triC);
-
-		return abp > 0.0f && bcp > 0.0f && cap > 0.0f;
-	}
 }

@@ -31,6 +31,10 @@ void sf::Renderer::Debug::AddCollider(const Collider& collider, const Transform&
 	case CollisionMode::Box:
 		AddBox(collider.data.box.ApplyTransform(transform), ccolor);
 		break;
+	case CollisionMode::MeshBoundingSphere:
+		AddSphere(collider.data.meshData->GetBoundingSphere().ApplyTransform(transform), ccolor);
+		break;
+	case CollisionMode::MeshBoundingAAB:
 	case CollisionMode::Mesh:
 		AddBox(collider.data.meshData->GetBoundingAAB().ApplyTransform(transform), ccolor);
 		break;

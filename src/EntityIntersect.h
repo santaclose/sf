@@ -8,13 +8,9 @@
 #include <Components/Transform.h>
 #include <Components/Collider.h>
 
-/* Every pair of Sphere, Capsule, Box, mesh bounding sphere, mesh bounding box and Mesh, sorted by complexity.
-Mesh bounding sphere and mesh bounding box tests use a Mesh collider's bounding geometry instead of its triangles.
-Boxes are tested as a list of 12 triangles moved to the box's transform (Geometry::Intersect*BoxTriangles), plus a
-check for the other shape being completely inside the box, which no triangle would catch. Box vs mesh uses
-Geometry::IntersectBoxMesh instead, which tests each mesh triangle against the box directly. A shape completely
-inside a mesh is not detected. Tests that can find more than one contact take outMax, outCount and out like the
-mesh tests, tests between two boxes or meshes don't compute contacts */
+/* Tests against a box find one contact: spheres and capsules use the closest point on the box, boxes against boxes and
+mesh triangles use separating axis tests. A shape completely inside a mesh is not detected. Tests against a mesh find
+one contact per triangle and take outMax, outCount and out, mesh vs mesh doesn't compute contacts */
 
 namespace sf::EntityIntersect {
 
@@ -42,14 +38,14 @@ namespace sf::EntityIntersect {
 	inline Sphere GetWorldMeshBoundingSphere(Entity entity)
 	{
 		const Collider& collider = entity.GetComponent<Collider>();
-		assert(collider.mode == CollisionMode::Mesh);
+		assert(UsesMeshData(collider.mode));
 		return collider.data.meshData->GetBoundingSphere().ApplyTransform(entity.GetComponent<Transform>());
 	}
 
 	inline Box GetWorldMeshBoundingBox(Entity entity)
 	{
 		const Collider& collider = entity.GetComponent<Collider>();
-		assert(collider.mode == CollisionMode::Mesh);
+		assert(UsesMeshData(collider.mode));
 		return collider.data.meshData->GetBoundingAAB().ApplyTransform(entity.GetComponent<Transform>());
 	}
 
@@ -100,14 +96,27 @@ namespace sf::EntityIntersect {
 		return res;
 	}
 
-	inline bool BoxMesh(const Box& worldSpaceBox, Entity meshEntity)
+	inline bool BoxMesh(const Box& worldSpaceBox, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
 	{
 		const Collider& meshCollider = meshEntity.GetComponent<Collider>();
 		assert(meshCollider.mode == CollisionMode::Mesh);
-		Box boxInMeshEntitySpace = worldSpaceBox.ApplyTransform(meshEntity.GetComponent<Transform>().Inverse());
+		const Transform& meshTransform = meshEntity.GetComponent<Transform>();
+		Box boxInMeshEntitySpace = worldSpaceBox.ApplyTransform(meshTransform.Inverse());
 		if (!Geometry::IntersectSphereBox(meshCollider.data.meshData->GetBoundingSphere(), boxInMeshEntitySpace))
 			return false;
-		return Geometry::IntersectBoxMesh(boxInMeshEntitySpace, *meshCollider.data.meshData);
+		bool res = Geometry::IntersectBoxMesh(
+			boxInMeshEntitySpace,
+			*meshCollider.data.meshData, outMax, outCount, out);
+		if (res && outMax != 0)
+		{
+			for (uint32_t i = 0; i < *outCount; i++)
+			{
+				out[i].normalA = meshTransform.ApplyToDirection(out[i].normalA);
+				out[i].normalB = meshTransform.ApplyToDirection(out[i].normalB);
+				out[i].depth *= meshTransform.scale;
+			}
+		}
+		return res;
 	}
 
 	inline bool SphereSphere(Entity entityA, Entity entityB, Geometry::ContactData* out = nullptr)
@@ -120,9 +129,9 @@ namespace sf::EntityIntersect {
 		return Geometry::IntersectSphereCapsule(GetWorldSphere(sphereEntity), GetWorldCapsule(capsuleEntity), out);
 	}
 
-	inline bool SphereBox(Entity sphereEntity, Entity boxEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool SphereBox(Entity sphereEntity, Entity boxEntity, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectSphereBoxTriangles(GetWorldSphere(sphereEntity), GetWorldBox(boxEntity), outMax, outCount, out);
+		return Geometry::IntersectSphereBox(GetWorldSphere(sphereEntity), GetWorldBox(boxEntity), out);
 	}
 
 	inline bool SphereMeshBoundingSphere(Entity sphereEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
@@ -130,9 +139,9 @@ namespace sf::EntityIntersect {
 		return Geometry::IntersectSphereSphere(GetWorldSphere(sphereEntity), GetWorldMeshBoundingSphere(meshEntity), out);
 	}
 
-	inline bool SphereMeshBoundingBox(Entity sphereEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool SphereMeshBoundingAAB(Entity sphereEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectSphereBoxTriangles(GetWorldSphere(sphereEntity), GetWorldMeshBoundingBox(meshEntity), outMax, outCount, out);
+		return Geometry::IntersectSphereBox(GetWorldSphere(sphereEntity), GetWorldMeshBoundingBox(meshEntity), out);
 	}
 
 	inline bool SphereMesh(Entity sphereEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
@@ -145,9 +154,9 @@ namespace sf::EntityIntersect {
 		return Geometry::IntersectCapsuleCapsule(GetWorldCapsule(entityA), GetWorldCapsule(entityB), out);
 	}
 
-	inline bool CapsuleBox(Entity capsuleEntity, Entity boxEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool CapsuleBox(Entity capsuleEntity, Entity boxEntity, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectCapsuleBoxTriangles(GetWorldCapsule(capsuleEntity), GetWorldBox(boxEntity), outMax, outCount, out);
+		return Geometry::IntersectCapsuleBox(GetWorldCapsule(capsuleEntity), GetWorldBox(boxEntity), out);
 	}
 
 	inline bool CapsuleMeshBoundingSphere(Entity capsuleEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
@@ -158,9 +167,9 @@ namespace sf::EntityIntersect {
 		return res;
 	}
 
-	inline bool CapsuleMeshBoundingBox(Entity capsuleEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool CapsuleMeshBoundingAAB(Entity capsuleEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectCapsuleBoxTriangles(GetWorldCapsule(capsuleEntity), GetWorldMeshBoundingBox(meshEntity), outMax, outCount, out);
+		return Geometry::IntersectCapsuleBox(GetWorldCapsule(capsuleEntity), GetWorldMeshBoundingBox(meshEntity), out);
 	}
 
 	inline bool CapsuleMesh(Entity capsuleEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
@@ -168,28 +177,27 @@ namespace sf::EntityIntersect {
 		return CapsuleMesh(GetWorldCapsule(capsuleEntity), meshEntity, outMax, outCount, out);
 	}
 
-	inline bool BoxBox(Entity entityA, Entity entityB)
+	inline bool BoxBox(Entity entityA, Entity entityB, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectBoxBoxTriangles(GetWorldBox(entityA), GetWorldBox(entityB));
+		return Geometry::IntersectBoxBox(GetWorldBox(entityA), GetWorldBox(entityB), out);
 	}
 
-	inline bool BoxMeshBoundingSphere(Entity boxEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool BoxMeshBoundingSphere(Entity boxEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
 	{
-		bool res = Geometry::IntersectSphereBoxTriangles(GetWorldMeshBoundingSphere(meshEntity), GetWorldBox(boxEntity), outMax, outCount, out);
-		if (res && outMax != 0)
-			for (uint32_t i = 0; i < *outCount; i++)
-				std::swap(out[i].normalA, out[i].normalB);
+		bool res = Geometry::IntersectSphereBox(GetWorldMeshBoundingSphere(meshEntity), GetWorldBox(boxEntity), out);
+		if (res && out != nullptr)
+			std::swap(out->normalA, out->normalB);
 		return res;
 	}
 
-	inline bool BoxMeshBoundingBox(Entity boxEntity, Entity meshEntity)
+	inline bool BoxMeshBoundingAAB(Entity boxEntity, Entity meshEntity, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectBoxBoxTriangles(GetWorldBox(boxEntity), GetWorldMeshBoundingBox(meshEntity));
+		return Geometry::IntersectBoxBox(GetWorldBox(boxEntity), GetWorldMeshBoundingBox(meshEntity), out);
 	}
 
-	inline bool BoxMesh(Entity boxEntity, Entity meshEntity)
+	inline bool BoxMesh(Entity boxEntity, Entity meshEntity, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
 	{
-		return BoxMesh(GetWorldBox(boxEntity), meshEntity);
+		return BoxMesh(GetWorldBox(boxEntity), meshEntity, outMax, outCount, out);
 	}
 
 	inline bool MeshBoundingSphereMeshBoundingSphere(Entity entityA, Entity entityB, Geometry::ContactData* out = nullptr)
@@ -197,9 +205,9 @@ namespace sf::EntityIntersect {
 		return Geometry::IntersectSphereSphere(GetWorldMeshBoundingSphere(entityA), GetWorldMeshBoundingSphere(entityB), out);
 	}
 
-	inline bool MeshBoundingSphereMeshBoundingBox(Entity entityA, Entity entityB, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	inline bool MeshBoundingSphereMeshBoundingAAB(Entity entityA, Entity entityB, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectSphereBoxTriangles(GetWorldMeshBoundingSphere(entityA), GetWorldMeshBoundingBox(entityB), outMax, outCount, out);
+		return Geometry::IntersectSphereBox(GetWorldMeshBoundingSphere(entityA), GetWorldMeshBoundingBox(entityB), out);
 	}
 
 	inline bool MeshBoundingSphereMesh(Entity entityA, Entity entityB, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
@@ -207,14 +215,14 @@ namespace sf::EntityIntersect {
 		return SphereMesh(GetWorldMeshBoundingSphere(entityA), entityB, outMax, outCount, out);
 	}
 
-	inline bool MeshBoundingBoxMeshBoundingBox(Entity entityA, Entity entityB)
+	inline bool MeshBoundingAABMeshBoundingAAB(Entity entityA, Entity entityB, Geometry::ContactData* out = nullptr)
 	{
-		return Geometry::IntersectBoxBoxTriangles(GetWorldMeshBoundingBox(entityA), GetWorldMeshBoundingBox(entityB));
+		return Geometry::IntersectBoxBox(GetWorldMeshBoundingBox(entityA), GetWorldMeshBoundingBox(entityB), out);
 	}
 
-	inline bool MeshBoundingBoxMesh(Entity entityA, Entity entityB)
+	inline bool MeshBoundingAABMesh(Entity entityA, Entity entityB, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
 	{
-		return BoxMesh(GetWorldMeshBoundingBox(entityA), entityB);
+		return BoxMesh(GetWorldMeshBoundingBox(entityA), entityB, outMax, outCount, out);
 	}
 
 	/* Tests every triangle of one mesh against every triangle of the other, after checking the bounding spheres */
@@ -253,6 +261,92 @@ namespace sf::EntityIntersect {
 					return true;
 			}
 		}
+		return false;
+	}
+
+	/* Tests two collider entities with the pair test their collision modes call for. Contacts go to out (up to outMax,
+	the number found in outCount) with normalA on entityA's side; Mesh vs Mesh doesn't compute contacts and reports none */
+	inline bool Intersect(Entity entityA, Entity entityB, uint32_t outMax = 0, uint32_t* outCount = nullptr, Geometry::ContactData* out = nullptr)
+	{
+		if (outCount != nullptr)
+			*outCount = 0;
+
+		/* The pair tests take the simpler mode first, so test the other way around and flip the contacts back */
+		CollisionMode modeA = entityA.GetComponent<Collider>().mode;
+		CollisionMode modeB = entityB.GetComponent<Collider>().mode;
+		if (modeA > modeB)
+		{
+			bool res = Intersect(entityB, entityA, outMax, outCount, out);
+			if (res && outMax != 0)
+				for (uint32_t i = 0; i < *outCount; i++)
+					std::swap(out[i].normalA, out[i].normalB);
+			return res;
+		}
+
+		/* Tests that find at most one contact write it to out[0] */
+		Geometry::ContactData* single = outMax != 0 ? out : nullptr;
+		auto singleContact = [&](bool res) {
+			if (res && single != nullptr)
+				*outCount = 1;
+			return res;
+		};
+
+		switch (modeA)
+		{
+		case CollisionMode::Sphere:
+			switch (modeB)
+			{
+			case CollisionMode::Sphere: return singleContact(SphereSphere(entityA, entityB, single));
+			case CollisionMode::Capsule: return singleContact(SphereCapsule(entityA, entityB, single));
+			case CollisionMode::Box: return singleContact(SphereBox(entityA, entityB, single));
+			case CollisionMode::MeshBoundingSphere: return singleContact(SphereMeshBoundingSphere(entityA, entityB, single));
+			case CollisionMode::MeshBoundingAAB: return singleContact(SphereMeshBoundingAAB(entityA, entityB, single));
+			case CollisionMode::Mesh: return SphereMesh(entityA, entityB, outMax, outCount, out);
+			}
+			break;
+		case CollisionMode::Capsule:
+			switch (modeB)
+			{
+			case CollisionMode::Capsule: return singleContact(CapsuleCapsule(entityA, entityB, single));
+			case CollisionMode::Box: return singleContact(CapsuleBox(entityA, entityB, single));
+			case CollisionMode::MeshBoundingSphere: return singleContact(CapsuleMeshBoundingSphere(entityA, entityB, single));
+			case CollisionMode::MeshBoundingAAB: return singleContact(CapsuleMeshBoundingAAB(entityA, entityB, single));
+			case CollisionMode::Mesh: return CapsuleMesh(entityA, entityB, outMax, outCount, out);
+			default: break;
+			}
+			break;
+		case CollisionMode::Box:
+			switch (modeB)
+			{
+			case CollisionMode::Box: return singleContact(BoxBox(entityA, entityB, single));
+			case CollisionMode::MeshBoundingSphere: return singleContact(BoxMeshBoundingSphere(entityA, entityB, single));
+			case CollisionMode::MeshBoundingAAB: return singleContact(BoxMeshBoundingAAB(entityA, entityB, single));
+			case CollisionMode::Mesh: return BoxMesh(entityA, entityB, outMax, outCount, out);
+			default: break;
+			}
+			break;
+		case CollisionMode::MeshBoundingSphere:
+			switch (modeB)
+			{
+			case CollisionMode::MeshBoundingSphere: return singleContact(MeshBoundingSphereMeshBoundingSphere(entityA, entityB, single));
+			case CollisionMode::MeshBoundingAAB: return singleContact(MeshBoundingSphereMeshBoundingAAB(entityA, entityB, single));
+			case CollisionMode::Mesh: return MeshBoundingSphereMesh(entityA, entityB, outMax, outCount, out);
+			default: break;
+			}
+			break;
+		case CollisionMode::MeshBoundingAAB:
+			switch (modeB)
+			{
+			case CollisionMode::MeshBoundingAAB: return singleContact(MeshBoundingAABMeshBoundingAAB(entityA, entityB, single));
+			case CollisionMode::Mesh: return MeshBoundingAABMesh(entityA, entityB, outMax, outCount, out);
+			default: break;
+			}
+			break;
+		case CollisionMode::Mesh:
+			assert(out == nullptr);
+			return MeshMesh(entityA, entityB);
+		}
+		assert(false);
 		return false;
 	}
 

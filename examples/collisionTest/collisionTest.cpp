@@ -803,7 +803,7 @@ namespace sf
 		{
 			for (int i = 0; i < testCount; i++)
 			{
-				if (EntityIntersect::SphereMesh(spheres[i], monkey))
+				if (EntityIntersect::Intersect(spheres[i], monkey))
 					DRAW_SPHERE(spheres[i], COLOR_RED);
 				else
 					DRAW_SPHERE(spheres[i], COLOR_GREEN);
@@ -814,7 +814,7 @@ namespace sf
 		{
 			for (int i = 0; i < testCount; i++)
 			{
-				if (EntityIntersect::CapsuleMesh(capsules[i], monkey))
+				if (EntityIntersect::Intersect(capsules[i], monkey))
 					DRAW_CAPSULE(capsules[i], COLOR_RED);
 				else
 					DRAW_CAPSULE(capsules[i], COLOR_GREEN);
@@ -825,7 +825,7 @@ namespace sf
 		{
 			for (int i = 0; i < testCount; i++)
 			{
-				if (EntityIntersect::BoxMesh(boxes[i], monkey))
+				if (EntityIntersect::Intersect(boxes[i], monkey))
 					DRAW_BOX(boxes[i], COLOR_RED);
 				else
 					DRAW_BOX(boxes[i], COLOR_GREEN);

@@ -924,7 +924,7 @@ namespace sf
 							ho_m.uniformOverrides[0]["aoSamplerModelPosition"].p = &t.position;
 							ho_m.uniformOverrides[0]["aoSamplerModelRotation"].p = &t.rotation;
 							Collider& ho_col = houseObjects.back().AddComponent<Collider>();
-							ho_col.mode = CollisionMode::Mesh;
+							ho_col.mode = CollisionMode::MeshBoundingAAB;
 							ho_col.data.meshData = hom::GetLodsByType(marker.name)->sourceMesh;
 						}
 					}
@@ -944,7 +944,7 @@ namespace sf
 				m.materials[1] = &treeLeavesMaterial;
 				m.uniformOverrides[1]["color"].p = &treeLeavesColor;
 				Collider& treeCollider = trees.back().AddComponent<Collider>();
-				treeCollider.mode = CollisionMode::Mesh;
+				treeCollider.mode = CollisionMode::MeshBoundingSphere;
 				treeCollider.data.meshData = treeLodGroup->GetMeshDataForLOD(0);
 				Transform& t = trees.back().AddComponent<Transform>();
 
@@ -972,7 +972,7 @@ namespace sf
 
 					for (const BuildingData& h : houses)
 					{
-						if (EntityIntersect::MeshBoundingSphereMeshBoundingSphere(h.entity, trees.back()))
+						if (EntityIntersect::Intersect(h.entity, trees.back()))
 							treeIsInAvailablePlace = false;
 					}
 				}
@@ -1022,7 +1022,7 @@ namespace sf
 			e_cc.centerB = glm::vec3(0.0f, 1.2f, 0.0f);
 			shanyungCapsuleSeparation = e_cc.centerA.y - e_cc.radius;
 
-			shanyungSpeedPerAnimation = { 0.0f, 1.6f, 6.0f, 0.45f, 0.8f, 0.45f, 0.8f };
+			shanyungSpeedPerAnimation = { 0.0f, 1.6f, 6.0f, 0.5f, 0.8f, 0.45f, 0.8f };
 			shanyungWeights.resize(shanyungSpeedPerAnimation.size());
 			shanyungBlendSpace = shanyungSkeleton->AddNodeBlendSpace2D(
 				{
@@ -1031,7 +1031,7 @@ namespace sf
 					{ "run", 1.0f, { 1.0f, 0.0f } },
 					{ "walkUp", 1.0f, { 0.5f, 1.0f } },
 					{ "runUp", 1.0f, { 1.0f, 1.0f } },
-					{ "walkDown", 1.0f, { 0.5f, -1.0f } },
+					{ "walkDown", 1.5f, { 0.5f, -1.0f } },
 					{ "runDown", 1.0f, { 1.0f, -1.0f } },
 				},
 				{ 0.0f, 0.0f },
@@ -1321,7 +1321,7 @@ namespace sf
 			Geometry::ContactData outCd[4];
 			for (int i = 0; i < houses.size(); i++)
 			{
-				if (EntityIntersect::CapsuleMesh(shanyung, houses[i].entity, 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(shanyung, houses[i].entity, 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
@@ -1337,7 +1337,7 @@ namespace sf
 			}
 			for (int i = 0; i < houseObjects.size(); i++)
 			{
-				if (EntityIntersect::CapsuleMeshBoundingBox(shanyung, houseObjects[i], 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(shanyung, houseObjects[i], 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
@@ -1353,7 +1353,7 @@ namespace sf
 			}
 			for (int i = 0; i < TREE_COUNT; i++)
 			{
-				if (EntityIntersect::CapsuleCapsule(shanyung, trees[i], outCd))
+				if (EntityIntersect::Intersect(shanyung, trees[i], 4, &outNCount, outCd))
 				{
 					glm::vec3 flatNormalA = glm::normalize(glm::vec3(outCd[0].normalA.x, 0.0f, outCd[0].normalA.z));
 					glm::vec3 flatNormalB = glm::normalize(glm::vec3(outCd[0].normalB.x, 0.0f, outCd[0].normalB.z));
@@ -1426,7 +1426,7 @@ namespace sf
 			Geometry::ContactData outCd[4];
 			for (int i = 0; i < houses.size(); i++)
 			{
-				if (EntityIntersect::SphereMesh(foxCol, houses[i].entity, 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(foxCol, houses[i].entity, 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
@@ -1445,7 +1445,7 @@ namespace sf
 			}
 			for (int i = 0; i < houseObjects.size(); i++)
 			{
-				if (EntityIntersect::SphereMesh(foxCol, houseObjects[i], 4, &outNCount, outCd))
+				if (EntityIntersect::Intersect(foxCol, houseObjects[i], 4, &outNCount, outCd))
 				{
 					for (uint32_t i = 0; i < outNCount; i++)
 					{
@@ -1461,7 +1461,7 @@ namespace sf
 			}
 			for (int i = 0; i < TREE_COUNT; i++)
 			{
-				if (EntityIntersect::SphereCapsule(foxCol, trees[i], outCd))
+				if (EntityIntersect::Intersect(foxCol, trees[i], 4, &outNCount, outCd))
 				{
 					glm::vec3 flatNormalA = glm::normalize(glm::vec3(outCd[0].normalA.x, 0.0f, outCd[0].normalA.z));
 					glm::vec3 flatNormalB = glm::normalize(glm::vec3(outCd[0].normalB.x, 0.0f, outCd[0].normalB.z));

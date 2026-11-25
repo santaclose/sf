@@ -46,6 +46,10 @@
 #define GIMBAL_OFFSET_FOX 0.5f
 
 #define TREE_COUNT 500
+#define MAX_CHARACTER_CONTACTS 12
+#define CHARACTER_COLLISION_PASSES 3
+#define CHARACTER_PUSH_ITERATIONS 8
+#define CHARACTER_MAX_STEP 0.15f
 
 #define MAX_SHOT_DISTANCE 150.0f
 #define FIRE_INTERVAL 0.11f
@@ -527,6 +531,93 @@ namespace sf
 				sm.uniformOverrides[0]["useAoSampler"].u32 = 0;
 				return terrainDis;
 			}
+		}
+
+		/* Moves the character collider by disp and pushes it out horizontally of the static colliders it ends up in.
+		disp is split in steps no longer than CHARACTER_MAX_STEP so it doesn't go through thin walls when running.
+		Returns whether it moved into a wall, walls are the houses, which have mesh colliders */
+		bool MoveCharacter(Entity character, const glm::vec3& disp)
+		{
+			Transform& t = character.GetComponent<Transform>();
+			bool movedIntoWall = false;
+			uint32_t stepCount = glm::max(1u, (uint32_t)glm::ceil(glm::length(disp) / CHARACTER_MAX_STEP));
+			for (uint32_t step = 0; step < stepCount; step++)
+			{
+				t.position += disp / (float)stepCount;
+				/* Pushing out of one collider can push into another one, so test again after each push */
+				for (int pass = 0; pass < CHARACTER_COLLISION_PASSES; pass++)
+				{
+					/* Contacts with every nearby collider go in contacts, each test gets the space left */
+					uint32_t contactCount = 0;
+					Geometry::ContactData contacts[MAX_CHARACTER_CONTACTS];
+					bool contactIsWall[MAX_CHARACTER_CONTACTS];
+					scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(character), nearbyColliders);
+					for (Entity other : nearbyColliders)
+					{
+						if (contactCount == MAX_CHARACTER_CONTACTS)
+							break;
+						uint32_t otherCount;
+						if (EntityIntersect::Intersect(character, other, MAX_CHARACTER_CONTACTS - contactCount, &otherCount, contacts + contactCount))
+						{
+							bool isWall = other.GetComponent<Collider>().mode == CollisionMode::Mesh;
+							for (uint32_t i = 0; i < otherCount; i++)
+								contactIsWall[contactCount + i] = isWall;
+							contactCount += otherCount;
+						}
+					}
+
+					/* Each contact asks for the horizontal part of normal * depth along its flat normal, a wall's whole depth */
+					glm::vec3 pushNormals[MAX_CHARACTER_CONTACTS];
+					float pushDepths[MAX_CHARACTER_CONTACTS];
+					uint32_t pushCount = 0;
+					for (uint32_t i = 0; i < contactCount; i++)
+					{
+						glm::vec3 flatCharacterNormal = glm::normalize(glm::vec3(contacts[i].normalA.x, 0.0f, contacts[i].normalA.z));
+						glm::vec3 flatOtherNormal = glm::normalize(glm::vec3(contacts[i].normalB.x, 0.0f, contacts[i].normalB.z));
+
+						if (pass == 0)
+						{
+							Renderer::Debug::AddLine(t.position + glm::vec3(0.0f, 0.3f, 0.0f), t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatOtherNormal, glm::vec3(0.0f, 0.0f, 1.0f));
+							Renderer::Debug::AddLine(t.position + glm::vec3(0.0f, 0.4f, 0.0f), t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatCharacterNormal, glm::vec3(1.0f, 0.0f, 0.0f));
+						}
+						/* Also false for floors, their flat normals are NaN */
+						if (glm::dot(flatCharacterNormal, flatOtherNormal) < -0.777f)
+						{
+							if (contactIsWall[i] && glm::dot(disp, flatOtherNormal) < 0.0f)
+								movedIntoWall = true;
+							pushNormals[pushCount] = flatOtherNormal;
+							pushDepths[pushCount] = contacts[i].depth * glm::length(glm::vec2(contacts[i].normalB.x, contacts[i].normalB.z));
+							pushCount++;
+						}
+					}
+
+					/* Solved together, moving by the average of what the contacts still miss each iteration. Contacts
+					facing the same way push once, two meeting at a corner push out of both, and two facing each other
+					settle in the middle */
+					glm::vec3 push(0.0f);
+					for (int iteration = 0; iteration < CHARACTER_PUSH_ITERATIONS; iteration++)
+					{
+						glm::vec3 correction(0.0f);
+						uint32_t missingCount = 0;
+						for (uint32_t i = 0; i < pushCount; i++)
+						{
+							float missing = pushDepths[i] - glm::dot(push, pushNormals[i]);
+							if (missing > 0.0f)
+							{
+								correction += pushNormals[i] * missing;
+								missingCount++;
+							}
+						}
+						if (missingCount == 0)
+							break;
+						push += correction / (float)missingCount;
+					}
+					if (glm::length2(push) < 1e-10f)
+						break;
+					t.position += push;
+				}
+			}
+			return movedIntoWall;
 		}
 
 		int FindRemotePlayer(uint32_t id)
@@ -1341,26 +1432,7 @@ namespace sf
 				disp = -e_t.Forward() * targetSpeed * deltaTime;
 			}
 
-			uint32_t outNCount;
-			Geometry::ContactData outCd[4];
-			scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(shanyung), nearbyColliders);
-			for (Entity other : nearbyColliders)
-			{
-				if (EntityIntersect::Intersect(shanyung, other, 4, &outNCount, outCd))
-				{
-					for (uint32_t i = 0; i < outNCount; i++)
-					{
-						glm::vec3 flatCapsuleNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatOtherNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
-
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatOtherNormal, glm::vec3(0.0f, 0.0f, 1.0f));
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatCapsuleNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatOtherNormal) < 0.0f && glm::dot(flatCapsuleNormal, flatOtherNormal) < -0.777f)
-							disp -= glm::dot(disp, flatOtherNormal) * flatOtherNormal;
-					}
-				}
-			}
-			e_t.position += disp;
+			MoveCharacter(shanyung, disp);
 
 			float outT = CharacterStepCastShanyung(shanyung);
 			glm::vec3 temp = e_t.position;
@@ -1417,35 +1489,10 @@ namespace sf
 			glm::vec3 camRightFlat = glm::cross(camForwardFlat, glm::vec3(0.0f, 1.0f, 0.0f));
 			glm::vec3 disp = e_t.Forward() * targetSpeed * deltaTime;
 
-			bool collidedWithWall = false;
-			uint32_t outNCount;
-			Geometry::ContactData outCd[4];
-			scene.QueryStaticColliders(EntityIntersect::GetWorldBounds(foxCol), nearbyColliders);
-			for (Entity other : nearbyColliders)
-			{
-				if (EntityIntersect::Intersect(foxCol, other, 4, &outNCount, outCd))
-				{
-					for (uint32_t i = 0; i < outNCount; i++)
-					{
-						glm::vec3 flatSphereNormal = glm::normalize(glm::vec3(outCd[i].normalA.x, 0.0f, outCd[i].normalA.z));
-						glm::vec3 flatOtherNormal = glm::normalize(glm::vec3(outCd[i].normalB.x, 0.0f, outCd[i].normalB.z));
-
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.3f, 0.0f), e_t.position + glm::vec3(0.0f, 0.3f, 0.0f) + flatOtherNormal, glm::vec3(0.0f, 0.0f, 1.0f));
-						Renderer::Debug::AddLine(e_t.position + glm::vec3(0.0f, 0.4f, 0.0f), e_t.position + glm::vec3(0.0f, 0.4f, 0.0f) + flatSphereNormal, glm::vec3(1.0f, 0.0f, 0.0f));
-						if (glm::dot(disp, flatOtherNormal) < 0.0f && glm::dot(flatSphereNormal, flatOtherNormal) < -0.777f)
-						{
-							disp -= glm::dot(disp, flatOtherNormal) * flatOtherNormal;
-							/* Walls are the houses, which have mesh colliders */
-							if (other.GetComponent<Collider>().mode == CollisionMode::Mesh)
-								collidedWithWall = true;
-						}
-					}
-				}
-			}
-			e_t.position += disp;
-
 			Transform& col_t = foxCol.GetComponent<Transform>();
 			col_t.position = e_t.position;
+			bool collidedWithWall = MoveCharacter(foxCol, disp);
+			e_t.position = col_t.position;
 			float outT = CharacterStepCastFox(foxCol);
 			if (outT <= (foxVerticalSpeed != 0.0f ? foxSphereSeparation : (foxSphereSeparation + 0.3f)))
 			{

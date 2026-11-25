@@ -1028,7 +1028,8 @@ namespace sf
 							toApply.position = marker.position;
 							toApply.rotation = marker.rotation;
 							ho_t.Apply(toApply);
-							Mesh& ho_m = houseObjects.back().AddComponent<Mesh>(hom::GetLodsByType(marker.name), &buildingObjectMaterial);
+							const LODGroup* ho_lods = hom::GetLodsByType(marker.name);
+							Mesh& ho_m = houseObjects.back().AddComponent<Mesh>(ho_lods, &buildingObjectMaterial);
 							ho_m.uniformOverrides[0]["aoSampler"].p = &buildingAoBitmaps[buildingToUseIndex];
 							ho_m.uniformOverrides[0]["aoSamplerOrigin"].p = &buildingAoData[buildingToUseIndex].origin;
 							ho_m.uniformOverrides[0]["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
@@ -1036,7 +1037,7 @@ namespace sf
 							ho_m.uniformOverrides[0]["aoSamplerModelRotation"].p = &t.rotation;
 							Collider& ho_col = houseObjects.back().AddComponent<Collider>();
 							ho_col.mode = CollisionMode::MeshBoundingAAB;
-							ho_col.data.meshData = hom::GetLodsByType(marker.name)->sourceMesh;
+							ho_col.data.meshData = ho_lods->sourceMesh;
 							houseObjects.back().MakeStatic();
 						}
 					}

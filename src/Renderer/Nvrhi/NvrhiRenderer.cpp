@@ -741,7 +741,8 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 	const Sphere boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
 	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
 		return;
-	if (debugConfig.meshBoundingSpheres)
+	bool withinDrawDistance = Debug::IsSphereCloserThan(boundingSphere, sharedGpuData.cameraPosition, debugConfig.drawDistance);
+	if (debugConfig.meshBoundingSpheres && withinDrawDistance)
 		Debug::AddMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
@@ -785,7 +786,8 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	const Sphere boundingSphere = mesh.GetBoundingSphere().ApplyTransform(transform);
 	if (!FrustumCulling::IsSphereVisible(boundingSphere, sharedGpuData.cameraPosition))
 		return;
-	if (debugConfig.skinnedMeshBoundingSpheres)
+	bool withinDrawDistance = Debug::IsSphereCloserThan(boundingSphere, sharedGpuData.cameraPosition, debugConfig.drawDistance);
+	if (debugConfig.skinnedMeshBoundingSpheres && withinDrawDistance)
 		Debug::AddSkinnedMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
@@ -814,9 +816,9 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 		DrawPiece(materialToUse, rendererBindingSet, meshGpuData, drawStart, drawEnd, &mesh.uniformOverrides[i]);
 	}
 
-	if (debugConfig.skeletons)
+	if (debugConfig.skeletons && withinDrawDistance)
 		Debug::AddSkeleton(mesh, transform);
-	if (debugConfig.skeletonsModelSpace)
+	if (debugConfig.skeletonsModelSpace && withinDrawDistance)
 		Debug::AddSkeletonModelSpace(mesh, transform);
 }
 
@@ -1171,7 +1173,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 					Base& base = colliderRenderView.get<Base>(entity);
 					Collider& collider = colliderRenderView.get<Collider>(entity);
 					Transform& transform = colliderRenderView.get<Transform>(entity);
-					if (base.isEntityEnabled)
+					if (base.isEntityEnabled && Debug::IsColliderCloserThan(collider, transform, sharedGpuData.cameraPosition, debugConfig.drawDistance))
 						Debug::AddCollider(collider, transform);
 				}
 			}

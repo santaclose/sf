@@ -11,6 +11,8 @@ namespace sf::Renderer::Debug {
 
 	struct Config
 	{
+		/* Distance is measured to the collider's bounds or the mesh's bounding sphere */
+		float drawDistance = 30.0f;
 		bool colliders = false;
 		bool skeletons = false;
 		bool skeletonsModelSpace = false;
@@ -29,7 +31,11 @@ namespace sf::Renderer::Debug {
 	void AddCapsule(const Capsule& capsule, const glm::vec3& color);
 	void AddBox(const Box& box, const glm::vec3& color);
 
+	/* Mesh colliders draw every primitive's edges */
 	void AddCollider(const Collider& collider, const Transform& transform, const glm::vec3* color = nullptr);
+	bool IsColliderCloserThan(const Collider& collider, const Transform& transform, const glm::vec3& point, float distance);
+	bool IsSphereCloserThan(const Sphere& sphere, const glm::vec3& point, float distance);
+	void AddMesh(const MeshData& meshData, const Transform& transform, const glm::vec3& color);
 
 	void AddSkeleton(const SkinnedMesh& mesh, const Transform& transform);
 	void AddSkeletonModelSpace(const SkinnedMesh& mesh, const Transform& transform);

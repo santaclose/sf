@@ -1,6 +1,7 @@
 #include "ImGuiController.h"
 
 #include <string>
+#include <cfloat>
 
 #include <backends/imgui_impl_glfw.h>
 #ifdef SF_USE_OPENGL
@@ -30,6 +31,7 @@ namespace sf::ImGuiController
 {
 	bool statsEnabled = false;
 	bool logsEnabled = false;
+	bool debugDrawPanelEnabled = false;
 	bool debugDrawEnabled = false;
 	Window* window;
 	std::vector<ImGuiDisplayPanel*> displayPanels;
@@ -204,13 +206,7 @@ void sf::ImGuiController::Tick(float deltaTime)
 			{
 				ImGui::MenuItem("Stats", NULL, &statsEnabled);
 				ImGui::MenuItem("Logs", NULL, &logsEnabled);
-				ImGui::MenuItem("Debug draw colliders", NULL, &Renderer::AccessDebugConfig().colliders);
-				ImGui::MenuItem("Debug draw skeletons", NULL, &Renderer::AccessDebugConfig().skeletons);
-				ImGui::MenuItem("Debug draw skeletons model space", NULL, &Renderer::AccessDebugConfig().skeletonsModelSpace);
-				ImGui::MenuItem("Debug draw mesh bounding spheres", NULL, &Renderer::AccessDebugConfig().meshBoundingSpheres);
-				ImGui::MenuItem("Debug draw skinned mesh bounding spheres", NULL, &Renderer::AccessDebugConfig().skinnedMeshBoundingSpheres);
-				// if (ImGui::MenuItem("Debug Draw", NULL, &debugDrawEnabled))
-					// Renderer::SetDebugDrawEnabled(debugDrawEnabled);
+				ImGui::MenuItem("Debug draw", NULL, &debugDrawPanelEnabled);
 				if (ImGui::MenuItem("Menu bar", "Esc", window->GetToolBarEnabled()))
 					window->SetToolBarEnabled(false);
 				if (ImGui::MenuItem("Cursor required", "F2", window->GetCursorRequired()))
@@ -237,6 +233,18 @@ void sf::ImGuiController::Tick(float deltaTime)
 		ImGui::Text("Mesh triangles: %s", FormatThousands(rendererStats.meshTriangles));
 		ImGui::Text("Mesh quads: %s", FormatThousands(rendererStats.meshQuads));
 		ImGui::Text("Skinned mesh triangles: %s", FormatThousands(rendererStats.skinnedMeshTriangles));
+		ImGui::End();
+	}
+	if (debugDrawPanelEnabled)
+	{
+		Renderer::Debug::Config& debugConfig = Renderer::AccessDebugConfig();
+		ImGui::Begin("Debug draw");
+		ImGui::Checkbox("Colliders", &debugConfig.colliders);
+		ImGui::Checkbox("Skeletons", &debugConfig.skeletons);
+		ImGui::Checkbox("Skeletons model space", &debugConfig.skeletonsModelSpace);
+		ImGui::Checkbox("Mesh bounding spheres", &debugConfig.meshBoundingSpheres);
+		ImGui::Checkbox("Skinned mesh bounding spheres", &debugConfig.skinnedMeshBoundingSpheres);
+		ImGui::DragFloat("Draw distance", &debugConfig.drawDistance, 0.5f, 0.0f, FLT_MAX);
 		ImGui::End();
 	}
 	if (logsEnabled)

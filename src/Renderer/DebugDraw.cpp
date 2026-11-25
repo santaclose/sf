@@ -1,5 +1,7 @@
 #include "DebugDraw.h"
 
+#include <Geometry/ClosestPoint.h>
+
 namespace sf::Renderer::Debug {
 
 	Config config;
@@ -35,10 +37,34 @@ void sf::Renderer::Debug::AddCollider(const Collider& collider, const Transform&
 		AddSphere(collider.data.meshData->GetBoundingSphere().ApplyTransform(transform), ccolor);
 		break;
 	case CollisionMode::MeshBoundingAAB:
-	case CollisionMode::Mesh:
 		AddBox(collider.data.meshData->GetBoundingAAB().ApplyTransform(transform), ccolor);
 		break;
+	case CollisionMode::Mesh:
+		AddMesh(*collider.data.meshData, transform, ccolor);
+		break;
 	}
+}
+
+bool sf::Renderer::Debug::IsColliderCloserThan(const Collider& collider, const Transform& transform, const glm::vec3& point, float distance)
+{
+	AAB bounds;
+	switch (collider.mode)
+	{
+	case CollisionMode::Sphere: bounds = BoundingAAB(collider.data.sphere.ApplyTransform(transform)); break;
+	case CollisionMode::Capsule: bounds = BoundingAAB(collider.data.capsule.ApplyTransform(transform)); break;
+	case CollisionMode::Box: bounds = BoundingAAB(collider.data.box.ApplyTransform(transform)); break;
+	case CollisionMode::MeshBoundingSphere: bounds = BoundingAAB(collider.data.meshData->GetBoundingSphere().ApplyTransform(transform)); break;
+	case CollisionMode::MeshBoundingAAB:
+	case CollisionMode::Mesh: bounds = BoundingAAB(collider.data.meshData->GetBoundingAAB().ApplyTransform(transform)); break;
+	}
+	glm::vec3 closestPoint = Geometry::ClosestPointPointAAB(point, bounds.min, bounds.max);
+	return glm::distance2(point, closestPoint) < distance * distance;
+}
+
+bool sf::Renderer::Debug::IsSphereCloserThan(const Sphere& sphere, const glm::vec3& point, float distance)
+{
+	float maxCenterDistance = distance + sphere.radius;
+	return glm::distance2(point, sphere.center) < maxCenterDistance * maxCenterDistance;
 }
 
 void sf::Renderer::Debug::AddSphere(const Sphere& sphere, const glm::vec3& color)
@@ -73,6 +99,21 @@ void sf::Renderer::Debug::AddBox(const Box& box, const glm::vec3& color)
 	AddLine(box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(-box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
 	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, +box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, +box.size.z * 0.5f), color);
 	AddLine(box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, -box.size.y * 0.5f, -box.size.z * 0.5f), box.center + box.orientation * glm::vec3(+box.size.x * 0.5f, +box.size.y * 0.5f, -box.size.z * 0.5f), color);
+}
+
+void sf::Renderer::Debug::AddMesh(const MeshData& meshData, const Transform& transform, const glm::vec3& color)
+{
+	uint32_t primitiveVertexCount = meshData.vertexCountPerPrimitive;
+	for (uint32_t i = 0; i + primitiveVertexCount <= meshData.indexCount; i += primitiveVertexCount)
+	{
+		/* Each edge, the last vertex goes back to the first one */
+		for (uint32_t j = 0; j < primitiveVertexCount; j++)
+		{
+			const glm::vec3* a = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[i + j]);
+			const glm::vec3* b = meshData.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, meshData.indexBuffer[i + (j + 1) % primitiveVertexCount]);
+			AddLine(transform.ApplyToPoint(*a), transform.ApplyToPoint(*b), color);
+		}
+	}
 }
 
 void sf::Renderer::Debug::AddSkeleton(const SkinnedMesh& mesh, const Transform& transform)

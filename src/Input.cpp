@@ -66,6 +66,11 @@ void sf::Input::UpdateCursorEnabled(bool value)
 	shouldIgnoreMouseDeltaNextFrame = value ? 3 : 2;
 }
 
+bool sf::Input::IsCursorEnabled()
+{
+	return cursorEnabled;
+}
+
 void sf::Input::UpdateMouseButtons(int button, int action)
 {
 	if (button < 0 || button > 2)

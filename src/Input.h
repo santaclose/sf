@@ -5,6 +5,7 @@ namespace sf::Input
 	void SetEnabled(bool value);
 	void UpdateFullScreenEnabled();
 	void UpdateCursorEnabled(bool value);
+	bool IsCursorEnabled();
 
 	void UpdateMouseButtons(int button, int action);
 	void UpdateMousePosition(double xpos, double ypos);

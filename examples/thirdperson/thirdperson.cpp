@@ -180,9 +180,9 @@ namespace sf
 		glm::vec3 rightHandOffsetInGun = glm::vec3(0.0f); // moves the right hand away from where the animation puts it
 		bool overrideRightHandOffset = false; // set from ImGui, otherwise it's interpolated from the captured offsets
 		Transform gunInHandOffset = { { 0.026f, 0.01f, 0.0f } }; // moves the gun away from the right hand
-		glm::vec3 gunInHandEuler = glm::vec3(0.0f), gunBackEuler; // degrees, edited from ImGui
+		glm::vec3 gunInHandEuler = glm::vec3(0.0f), gunBackEuler = { 125.254f, -83.847f, -32.491f }; // degrees, edited from ImGui
 		glm::quat leftHandRotInGun;
-		Transform gunBackOffset; // relative to the chest bone
+		Transform gunBackOffset = { {0.422f, 2.294f, -0.978f}, glm::quat(glm::radians(gunBackEuler)), 1.0f }; // relative to the chest bone
 		float gunRecoil = 0.0f;
 		float gunFireCooldown = 0.0f;
 		struct Tracer
@@ -273,8 +273,11 @@ namespace sf
 			cameraDistance = glm::max(MIN_CAMERA_DISTANCE, cameraDistance);
 
 			gimbalT.position = targetCharacter.GetComponent<Transform>().position + glm::vec3(0.0f, gimbalOffsetY, 0.0f);
-			targetGimbalRotation.y -= Input::MousePosDeltaX() * MOUSE_SENSITIVITY;
-			targetGimbalRotation.x += Input::MousePosDeltaY() * MOUSE_SENSITIVITY;
+			if (!Input::IsCursorEnabled())
+			{
+				targetGimbalRotation.y -= Input::MousePosDeltaX() * MOUSE_SENSITIVITY;
+				targetGimbalRotation.x += Input::MousePosDeltaY() * MOUSE_SENSITIVITY;
+			}
 			targetGimbalRotation.x = glm::clamp(targetGimbalRotation.x, -Math::Pi * 0.499f, Math::Pi * 0.499f);
 
 			gimbalT.rotation = glm::slerp(gimbalT.rotation, glm::quat(targetGimbalRotation), deltaTime * GIMBAL_ROTATION_SPEED);
@@ -1224,23 +1227,9 @@ namespace sf
 			for (uint32_t i = 0; i < m.uniformOverrides.size(); i++)
 				m.uniformOverrides[i]["color"].p = &gunColors[glm::min(i, 2u)];
 
-			/* The back slot comes from the idle pose and the left hand rotation from the rifle idle pose,
-			where the gun is level and points forward, so the hand rotation there is already relative to the gun */
-			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 1.0f);
-			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, 0.0f);
+			/* The left hand rotation comes from the rifle idle pose, where the gun is level and points forward,
+			so the hand rotation there is already relative to the gun */
 			shanyungSkeleton->SetNodeWeight(shanyungRifleCrouchBlendSpace, 0.0f);
-			shanyungSkeleton->UpdateAnimation(0.0f);
-			Transform chestIdle = shanyungSkeleton->GetBoneTransform(shanyungChestBone);
-			// Diagonally across the back with the muzzle over the right shoulder and the gun's side against the back
-			glm::vec3 barrel = glm::normalize(glm::vec3(-0.55f, 1.0f, 0.0f));
-			glm::vec3 gunSide = glm::vec3(0.0f, 0.0f, 1.0f);
-			Transform gunOnBack;
-			gunOnBack.rotation = glm::quat_cast(glm::mat3(gunSide, glm::cross(barrel, gunSide), barrel));
-			gunOnBack.position = chestIdle.position + glm::vec3(0.0f, 0.07f, -0.13f) - barrel * 0.25f;
-			gunBackOffset = chestIdle.Inverse();
-			gunBackOffset.Apply(gunOnBack);
-			gunBackEuler = glm::degrees(glm::eulerAngles(gunBackOffset.rotation));
-
 			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 0.0f);
 			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, 1.0f);
 			shanyungSkeleton->UpdateAnimation(0.0f);

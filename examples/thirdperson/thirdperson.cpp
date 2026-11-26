@@ -50,6 +50,7 @@
 #define CHARACTER_COLLISION_PASSES 3
 #define CHARACTER_PUSH_ITERATIONS 8
 #define CHARACTER_MAX_STEP 0.15f
+#define SHANYUNG_FALL_SPEED 1.5f // vertical speed after which the fall animation plays, so small drops don't trigger it
 
 #define MAX_SHOT_DISTANCE 150.0f
 #define FIRE_INTERVAL 0.11f
@@ -141,6 +142,7 @@ namespace sf
 		uint32_t shanyungCrouchBlendSpace;
 		uint32_t shanyungRifleBlendSpace;
 		uint32_t shanyungRifleCrouchBlendSpace;
+		uint32_t shanyungFall;
 		glm::vec2 shanyungBlendSpaceCurrentPos;
 		glm::vec2 shanyungRifleBlendSpaceCurrentPos;
 		std::vector<float> shanyungWeights;
@@ -158,6 +160,7 @@ namespace sf
 		float shanyungAimingWeight = 0.0f;
 		bool shanyungIsCrouching = false;
 		float shanyungCrouchWeight = 0.0f;
+		float shanyungFallingWeight = 0.0f;
 		glm::vec3 shanyungAimCameraPosition;
 
 		Entity gun, crosshair;
@@ -1188,6 +1191,8 @@ namespace sf
 				},
 				{ 0.0f, 0.0f },
 				shanyungRifleCrouchWeights.data());
+			shanyungFall = shanyungSkeleton->AddNodeSingle("fall");
+			shanyungSkeleton->SetNodeWeight(shanyungFall, 0.0f);
 			shanyungSkeleton->SetAnimate(true);
 
 			shanyungSpineBones[0] = FindBone(*shanyungSkeleton, "spine_01");
@@ -1389,10 +1394,14 @@ namespace sf
 
 			shanyungAimingWeight = glm::mix(shanyungAimingWeight, shanyungIsAiming ? 1.0f : 0.0f, deltaTime * 7.0f);
 			shanyungCrouchWeight = glm::mix(shanyungCrouchWeight, shanyungIsCrouching ? 1.0f : 0.0f, deltaTime * 7.0f);
+			shanyungFallingWeight = glm::mix(shanyungFallingWeight, shanyungVerticalSpeed > SHANYUNG_FALL_SPEED ? 1.0f : 0.0f, deltaTime * 7.0f);
 
-			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, 1.0f - shanyungAimingWeight);
-			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, shanyungAimingWeight * (1.0f - shanyungCrouchWeight));
-			shanyungSkeleton->SetNodeWeight(shanyungRifleCrouchBlendSpace, shanyungAimingWeight * shanyungCrouchWeight);
+			// Falling takes its share first, aiming and crouching split what is left
+			float notFallingWeight = 1.0f - shanyungFallingWeight;
+			shanyungSkeleton->SetNodeWeight(shanyungFall, shanyungFallingWeight);
+			shanyungSkeleton->SetNodeWeight(shanyungBlendSpace, notFallingWeight * (1.0f - shanyungAimingWeight));
+			shanyungSkeleton->SetNodeWeight(shanyungRifleBlendSpace, notFallingWeight * shanyungAimingWeight * (1.0f - shanyungCrouchWeight));
+			shanyungSkeleton->SetNodeWeight(shanyungRifleCrouchBlendSpace, notFallingWeight * shanyungAimingWeight * shanyungCrouchWeight);
 
 			shanyungSkeleton->SetBlendSpace2DPosition(shanyungBlendSpace, shanyungBlendSpaceCurrentPos);
 			shanyungSkeleton->SetBlendSpace2DPosition(shanyungRifleBlendSpace, shanyungRifleBlendSpaceCurrentPos);

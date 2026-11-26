@@ -1141,7 +1141,7 @@ namespace sf
 			e_cc.centerB = glm::vec3(0.0f, 1.2f, 0.0f);
 			shanyungCapsuleSeparation = e_cc.centerA.y - e_cc.radius;
 
-			shanyungSpeedPerAnimation = { 0.0f, 1.6f, 6.0f, 0.5f, 0.8f, 0.45f, 0.8f };
+			shanyungSpeedPerAnimation = { 0.0f, 1.6f, 6.0f, 0.55f, 1.1f, 0.35f, 0.85f };
 			shanyungWeights.resize(shanyungSpeedPerAnimation.size());
 			shanyungBlendSpace = shanyungSkeleton->AddNodeBlendSpace2D(
 				{
@@ -1150,7 +1150,7 @@ namespace sf
 					{ "run", 1.0f, { 1.0f, 0.0f } },
 					{ "walkUp", 1.0f, { 0.5f, 1.0f } },
 					{ "runUp", 1.0f, { 1.0f, 1.0f } },
-					{ "walkDown", 1.5f, { 0.5f, -1.0f } },
+					{ "walkDown", 1.0f, { 0.5f, -1.0f } },
 					{ "runDown", 1.0f, { 1.0f, -1.0f } },
 				},
 				{ 0.0f, 0.0f },

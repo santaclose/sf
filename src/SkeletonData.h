@@ -61,6 +61,8 @@ namespace sf
 		uint32_t AddNodeBlendSpace1D(const std::vector<BlendSpacePoint1DCreateInfo>& points, float pos, float* weightsQuery = nullptr);
 		uint32_t AddNodeBlendSpace2D(const std::vector<BlendSpacePoint2DCreateInfo>& points, const glm::vec2& pos, float* weightsQuery = nullptr);
 		inline void SetNodeWeight(uint32_t node, float weight) { nodes[node].single.weight = weight; }
+		/* Removes every node and frees what they allocated */
+		void ClearNodes();
 
 		inline uint32_t GetBoneCount() const { return core.boneData.size(); }
 		inline const BoneData& GetBoneData(uint32_t boneIndex) const { return core.boneData[boneIndex]; }

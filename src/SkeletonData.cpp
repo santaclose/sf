@@ -231,6 +231,33 @@ void sf::SkeletonData::UpdateAnimation(float deltaTime)
 	core.PropagateLocalTransforms(&ikData, true);
 }
 
+void sf::SkeletonData::ClearNodes()
+{
+	for (Animation::Node& node : nodes)
+	{
+		switch (node.single.type)
+		{
+		case Animation::NodeType::Single:
+			delete[] node.single.pose;
+			break;
+		case Animation::NodeType::BlendSpace1D:
+			for (uint32_t i = 0; i < node.bs1d.pointCount; i++)
+				delete[] node.bs1d.points[i].pose;
+			delete[] node.bs1d.points;
+			delete[] node.bs1d.pose;
+			break;
+		case Animation::NodeType::BlendSpace2D:
+			for (uint32_t i = 0; i < node.bs2d.pointCount; i++)
+				delete[] node.bs2d.points[i].pose;
+			delete[] node.bs2d.points;
+			delete[] node.bs2d.pose;
+			delete[] node.bs2d.blendMatrix;
+			break;
+		}
+	}
+	nodes.clear();
+}
+
 void sf::SkeletonData::Destroy()
 {
 	*this = SkeletonData();

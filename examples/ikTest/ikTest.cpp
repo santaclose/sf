@@ -2,6 +2,8 @@
 #include <imgui.h>
 #include <iostream>
 #include <fstream>
+#include <cstring>
+#include <cassert>
 
 #include <Defaults.h>
 #include <Game.h>
@@ -60,7 +62,7 @@ namespace sf
 		float ikLeftArmRotOffset = -0.283;
 		glm::vec3 ikLeftHandRotEuler = glm::vec3(0.0f, 0.0f, 0.0f);
 		glm::quat ikLeftHandRot = glm::quat(ikLeftHandRotEuler);
-		const uint32_t leftElbowBone = 10;
+		uint32_t leftElbowBone;
 
 		glm::vec3 ikRightFootTargetPos = glm::vec3(-0.143f, 0.432f, 0.345f);
 #if RIGHT_FOOT_ROTATION_OFFSET
@@ -68,9 +70,18 @@ namespace sf
 #endif
 		glm::vec3 ikRightFootRotEuler = glm::vec3(1.258f, 0.149f, 178.940f);
 		glm::quat ikRightFootRot = glm::quat(ikRightFootRotEuler);
-		const uint32_t rightKneeBone = 62;
+		uint32_t rightKneeBone;
 
 		uint32_t boneFinder = 0;
+
+		uint32_t FindBone(const SkeletonData& skeleton, const char* name)
+		{
+			for (uint32_t i = 0; i < skeleton.GetBoneCount(); i++)
+				if (skeleton.GetBoneData(i).name != nullptr && strcmp(skeleton.GetBoneData(i).name, name) == 0)
+					return i;
+			assert(false);
+			return ~0u;
+		}
 	}
 
 	Game::InitData Game::GetInitData()
@@ -122,6 +133,8 @@ namespace sf
 			humanSkeleton.SetAnimate(true);
 		}
 
+		leftElbowBone = FindBone(humanSkeleton, "LeftHand");
+		rightKneeBone = FindBone(humanSkeleton, "RightFoot");
 		humanSkeleton.AddTwoBoneIkData(leftElbowBone, &ikLeftHandTargetPos, &ikLeftHandRot, &ikLeftArmRotOffset);
 #if RIGHT_FOOT_ROTATION_OFFSET
 		humanSkeleton.AddTwoBoneIkData(rightKneeBone, &ikRightFootTargetPos, &ikRightFootRot, &ikRightLegRotOffset);

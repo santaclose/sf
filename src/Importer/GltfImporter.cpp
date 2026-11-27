@@ -11,6 +11,7 @@
 
 #include <FileUtils.h>
 #include <Animation.h>
+#include <Importer/ImportCommon.h>
 
 namespace sf::GltfImporter
 {
@@ -165,7 +166,8 @@ bool sf::GltfImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mes
 
 				uint8_t* oldVertexBuffer = vertexBuffer;
 				vertexCount += primitiveVertexCount;
-				vertexBuffer = new uint8_t[vertexLayout.GetSize() * vertexCount];
+				/* Initialize vertex buffer with zeroes for components we don't write */
+				vertexBuffer = new uint8_t[vertexLayout.GetSize() * vertexCount]();
 				if (oldVertexBuffer != nullptr)
 				{
 					memcpy(vertexBuffer, oldVertexBuffer, vertexLayout.GetSize() * vertexStart);
@@ -279,6 +281,7 @@ bool sf::GltfImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mes
 		}
 	}
 
+	ImportCommon::OptimizeMesh(vertexLayout, vertexBuffer, vertexCount, indices, pieces);
 	meshData.Destroy();
 	meshData.Create(vertexLayout, vertexBuffer, vertexCount, indices, &pieces);
 	printf("[GltfImporter] Generated mesh data with %u vertices, %u indices, and %u pieces for ID %u\n", meshData.vertexCount, meshData.indexCount, meshData.pieceCount, id);

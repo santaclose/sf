@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include <Importer/ImportCommon.h>
+
 namespace sf::ObjImporter {
 
 	struct ObjVertex {
@@ -295,7 +297,8 @@ bool sf::ObjImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mesh
 		indices.push_back(uniqueVertices[v]);
 	}
 
-	vertexBuffer = new uint8_t[vertexLayout.GetSize() * finalVertices.size()];
+	/* Initialize vertex buffer with zeroes for components we don't write */
+	vertexBuffer = new uint8_t[vertexLayout.GetSize() * finalVertices.size()]();
 	for (int i = 0; i < finalVertices.size(); i++)
 	{
 		glm::vec3* posPtr = vertexLayout.Access<glm::vec3>(vertexBuffer, Buffer::Component::Position, i);
@@ -312,8 +315,10 @@ bool sf::ObjImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mesh
 		}
 	}
 
+	uint32_t vertexCount = finalVertices.size();
+	ImportCommon::OptimizeMesh(vertexLayout, vertexBuffer, vertexCount, indices, pieces);
 	meshData.Destroy();
-	meshData.Create(vertexLayout, vertexBuffer, finalVertices.size(), indices, &pieces);
+	meshData.Create(vertexLayout, vertexBuffer, vertexCount, indices, &pieces);
 	printf("[ObjImporter] Generated mesh data with %u vertices, %u indices, and %u pieces for ID %u\n", meshData.vertexCount, meshData.indexCount, meshData.pieceCount, id);
 	return true;
 }

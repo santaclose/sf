@@ -94,6 +94,9 @@ project "sf"
 		"vendor/nanosvg/*.cpp",
 		"vendor/imnodes/imnodes.cpp",
 		"vendor/meshoptimizer/src/simplifier.cpp",
+		"vendor/meshoptimizer/src/indexgenerator.cpp",
+		"vendor/meshoptimizer/src/vcacheoptimizer.cpp",
+		"vendor/meshoptimizer/src/vfetchoptimizer.cpp",
 		"vendor/meshoptimizer/src/remesher.cpp",
 		"vendor/slughorn/slughorn/slughorn.cpp",
 		"vendor/vendor.cpp"

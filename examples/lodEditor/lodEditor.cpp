@@ -128,13 +128,13 @@ namespace sf
 					return;
 				}
 				modelSkeleton = new SkeletonData();
-				if (!GltfImporter::GenerateSkeleton(gltfid, *modelSkeleton))
+				modelMesh = new MeshData();
+				if (!GltfImporter::GenerateSkinnedMeshData(gltfid, skinnedModelVertexLayout, *modelMesh, *modelSkeleton))
 				{
 					delete modelSkeleton;
 					modelSkeleton = nullptr;
+					GltfImporter::GenerateMeshData(gltfid, modelVertexLayout, *modelMesh);
 				}
-				modelMesh = new MeshData();
-				GltfImporter::GenerateMeshData(gltfid, modelSkeleton == nullptr ? modelVertexLayout : skinnedModelVertexLayout, *modelMesh);
 			}
 
 			MeshProcessor::ComputeNormals(*modelMesh);
@@ -147,7 +147,6 @@ namespace sf
 
 			if (modelSkeleton != nullptr)
 			{
-				MeshProcessor::RemoveUnusedBones(*modelMesh, *modelSkeleton);
 				modelEntity.AddComponent<SkinnedMesh>(&lodGroup, modelSkeleton, &modelMaterial);
 				animNames.resize(modelSkeleton->animations.size());
 				for (int i = 0; i < modelSkeleton->animations.size(); i++)

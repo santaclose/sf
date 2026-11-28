@@ -13,6 +13,6 @@ namespace sf::GltfImporter {
 	void Destroy(int id);
 
 	bool GenerateMeshData(int id, Buffer::Layout vertexLayout, MeshData& meshData);
+	bool GenerateSkinnedMeshData(int id, Buffer::Layout vertexLayout, MeshData& meshData, SkeletonData& skeleton, int index = 0);
 	bool GenerateBitmap(int id, int index, Bitmap& bitmap);
-	bool GenerateSkeleton(int id, SkeletonData& skeleton, int index = 0);
 }

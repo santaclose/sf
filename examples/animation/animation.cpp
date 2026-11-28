@@ -103,9 +103,7 @@ namespace sf
 			Transform& e_t = galleryObjects.back().AddComponent<Transform>();
 
 			gltfid = GltfImporter::Load("assets/examples/Fox.glb");
-			GltfImporter::GenerateSkeleton(gltfid, skeletons[0]);
-			GltfImporter::GenerateMeshData(gltfid, vertexLayout, meshes[0]);
-			MeshProcessor::RemoveUnusedBones(meshes[0], skeletons[0]);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, vertexLayout, meshes[0], skeletons[0]);
 			MeshProcessor::ComputeNormals(meshes[0]);
 			{
 				Transform foxImportTransform;
@@ -124,9 +122,7 @@ namespace sf
 			Transform& e_t = galleryObjects.back().AddComponent<Transform>();
 
 			gltfid = GltfImporter::Load("assets/examples/BrainStem.glb");
-			GltfImporter::GenerateSkeleton(gltfid, skeletons[1]);
-			GltfImporter::GenerateMeshData(gltfid, vertexLayout, meshes[1]);
-			MeshProcessor::RemoveUnusedBones(meshes[1], skeletons[1]);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, vertexLayout, meshes[1], skeletons[1]);
 			{
 				Transform brainStemImportTransform;
 				brainStemImportTransform.rotation = glm::quat(glm::vec3(glm::radians(-90.0f), 0.0f, 0.0f));

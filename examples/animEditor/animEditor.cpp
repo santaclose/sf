@@ -85,10 +85,8 @@ namespace sf
 			sd = new SkeletonData();
 			md = new MeshData();
 			uint32_t gltfid = GltfImporter::Load(filePath);
-			GltfImporter::GenerateSkeleton(gltfid, *sd);
-			GltfImporter::GenerateMeshData(gltfid, modelVertexLayout, *md);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, modelVertexLayout, *md, *sd);
 			MeshProcessor::ComputeNormals(*md);
-			MeshProcessor::RemoveUnusedBones(*md, *sd);
 			entity.AddComponent<SkinnedMesh>(md, sd, &modelMaterial);
 			if (isInputModel)
 			{

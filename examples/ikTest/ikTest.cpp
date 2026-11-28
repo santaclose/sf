@@ -124,8 +124,7 @@ namespace sf
 			humanModel = scene.CreateEntity();
 			Transform& e_t = humanModel.AddComponent<Transform>();
 			gltfid = GltfImporter::Load("assets/examples/mannequin_tpose/mannequin_tpose.gltf");
-			GltfImporter::GenerateSkeleton(gltfid, humanSkeleton);
-			GltfImporter::GenerateMeshData(gltfid, vertexLayout, humanMesh);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, vertexLayout, humanMesh, humanSkeleton);
 			MeshProcessor::ComputeNormals(humanMesh);
 			SkinnedMesh& objectMesh = humanModel.AddComponent<SkinnedMesh>(&humanMesh, &humanSkeleton, &meshMaterial);
 			for (int i = 0; i < humanSkeleton.animations.size(); i++)

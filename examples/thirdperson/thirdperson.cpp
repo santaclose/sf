@@ -1115,9 +1115,7 @@ namespace sf
 			shanyungSkeleton = new SkeletonData();
 			shanyungMesh = new MeshData();
 			int gltfid = GltfImporter::Load("/home/san/Downloads/shanyung/shanyungAnimF.glb");
-			GltfImporter::GenerateSkeleton(gltfid, *shanyungSkeleton);
-			GltfImporter::GenerateMeshData(gltfid, characterVertexLayout, *shanyungMesh);
-			MeshProcessor::RemoveUnusedBones(*shanyungMesh, *shanyungSkeleton);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, characterVertexLayout, *shanyungMesh, *shanyungSkeleton);
 			shanyungSkeletonTemplate = *shanyungSkeleton;
 			{
 				sf::VoxelVolumeData shyvv;
@@ -1261,9 +1259,7 @@ namespace sf
 			foxSkeleton = new SkeletonData();
 			foxMesh = new MeshData();
 			int gltfid = GltfImporter::Load("assets/examples/Fox.glb");
-			GltfImporter::GenerateSkeleton(gltfid, *foxSkeleton);
-			GltfImporter::GenerateMeshData(gltfid, characterVertexLayout, *foxMesh);
-			MeshProcessor::RemoveUnusedBones(*foxMesh, *foxSkeleton);
+			GltfImporter::GenerateSkinnedMeshData(gltfid, characterVertexLayout, *foxMesh, *foxSkeleton);
 			{
 				Transform foxImportTransform;
 				foxImportTransform.rotation = glm::quat(glm::vec3(0.0f, glm::radians(180.0f), 0.0f));

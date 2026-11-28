@@ -301,9 +301,7 @@ namespace sf
 			foxSkeleton = new SkeletonData();
 			foxMesh = new MeshData();
 			int gltfId = GltfImporter::Load("assets/examples/Fox.glb");
-			GltfImporter::GenerateSkeleton(gltfId, *foxSkeleton);
-			GltfImporter::GenerateMeshData(gltfId, foxVertexLayout, *foxMesh);
-			MeshProcessor::RemoveUnusedBones(*foxMesh, *foxSkeleton);
+			GltfImporter::GenerateSkinnedMeshData(gltfId, foxVertexLayout, *foxMesh, *foxSkeleton);
 
 			/* Same import as thirdperson, facing -z and about 0.8 tall */
 			Transform foxImportTransform;

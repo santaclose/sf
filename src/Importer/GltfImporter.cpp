@@ -1,6 +1,7 @@
 #include "GltfImporter.h"
 
 #include <fstream>
+#include <algorithm>
 #include <iostream>
 #include <tiny_gltf.h>
 #include <glad/glad.h>
@@ -404,6 +405,9 @@ bool sf::GltfImporter::GenerateSkeleton(int id, SkeletonData& skeleton, int inde
 	int rootBoneNode = model.skins[index].skeleton;
 	nodeToBonePerModel[id] = std::unordered_map<uint32_t, uint32_t>();
 	GenerateSkeletonProcessNodes(model, rootBoneNode, skeletonCore, nodeToBonePerModel[id]);
+
+	/* Skeleton must have a single root */
+	assert(std::count_if(skeletonCore.boneData.begin(), skeletonCore.boneData.end(), [](const BoneData& bd) { return bd.parent == -1; }) == 1);
 	skeletonCore.boneTransforms.resize(skeletonCore.boneLocalTransforms.size());
 
 	/* Copy inverse model matrix for each bone */

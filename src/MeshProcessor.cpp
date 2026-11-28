@@ -6,6 +6,7 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <set>
+#include <algorithm>
 
 #include <Random.h>
 #include <Geometry/Geometry.h>
@@ -432,59 +433,88 @@ void sf::MeshProcessor::GenerateGrid(Buffer::Layout vertexLayout, MeshData& mesh
 
 void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton)
 {
-	// Mesh must have bone indices
+	/* Mesh must have bone indices */
 	assert(mesh.vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneIndices) != nullptr);
 
-	// Find used bones, both in mesh and animations
+	/* Find bones used by the mesh, slots with zero weight don't count */
+	bool meshHasBoneWeights = mesh.vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) != nullptr;
 	std::unordered_set<uint32_t> bonesUsedByMesh;
-	std::unordered_set<uint32_t> bonesUsedByAnimation;
 	for (uint32_t i = 0; i < mesh.vertexCount; i++)
 	{
 		const glm::u16vec4* boneIndicesPointer = mesh.ReadVertexComponent<glm::u16vec4>(Buffer::Component::BoneIndices, i);
-		bonesUsedByMesh.insert(boneIndicesPointer->x);
-		bonesUsedByMesh.insert(boneIndicesPointer->y);
-		bonesUsedByMesh.insert(boneIndicesPointer->z);
-		bonesUsedByMesh.insert(boneIndicesPointer->w);
+		const glm::vec4* boneWeightsPointer = meshHasBoneWeights ? mesh.ReadVertexComponent<glm::vec4>(Buffer::Component::BoneWeights, i) : nullptr;
+		for (uint32_t j = 0; j < 4; j++)
+			if (boneWeightsPointer == nullptr || (*boneWeightsPointer)[j] > 0.0f)
+				bonesUsedByMesh.insert((*boneIndicesPointer)[j]);
 	}
-	for (const Animation::SkeletalAnimation& sa : skeleton.animations)
-	{
-		for (const Animation::Channel& ch : sa.channels)
-			bonesUsedByAnimation.insert(ch.bone);
-	}
-	std::unordered_set<uint32_t> usedBones = bonesUsedByMesh;
-	usedBones.insert(bonesUsedByAnimation.begin(), bonesUsedByAnimation.end());
 
-	// Find unused but required bones
-	std::unordered_map<uint32_t, uint32_t> depthPerBone;
-	std::unordered_map<uint32_t, uint32_t> boneRemapping;
-	std::unordered_set<uint32_t> requiredUnusedParents;
-	for (uint32_t i = 0; i < skeleton.GetBoneCount(); i++)
+	/* Count the children leading to used bones, bones come after their parents */
+	uint32_t totalBoneCount = (uint32_t)skeleton.GetBoneCount();
+	std::vector<bool> subtreeHasUsedBone(totalBoneCount, false);
+	std::vector<uint32_t> usedBranchCount(totalBoneCount, 0);
+	for (int32_t i = totalBoneCount - 1; i >= 0; i--)
 	{
-		uint32_t currentParent = skeleton.GetBoneData(i).parent;
-		if (currentParent != -1 &&
-			usedBones.find(i) != usedBones.end() &&
-			usedBones.find(currentParent) == usedBones.end())
+		if (bonesUsedByMesh.find(i) != bonesUsedByMesh.end())
+			subtreeHasUsedBone[i] = true;
+		int32_t parent = skeleton.GetBoneData(i).parent;
+		if (parent != -1 && subtreeHasUsedBone[i])
 		{
-			requiredUnusedParents.insert(currentParent);
-			while (true)
-			{
-				currentParent = skeleton.GetBoneData(currentParent).parent;
-				if (currentParent == -1)
-					break;
-				requiredUnusedParents.insert(currentParent);
-			}
+			subtreeHasUsedBone[parent] = true;
+			usedBranchCount[parent]++;
 		}
 	}
 
-	// Compute bone remapping
+	/* Unused bones at the top are merged into their only child leading to used bones, until reaching a used bone or one with
+	more than one such child, which is kept so the skeleton keeps a single root */
+	std::unordered_set<uint32_t> keptBones = bonesUsedByMesh;
+	for (uint32_t i = 0; i < totalBoneCount; i++)
+	{
+		if (skeleton.GetBoneData(i).parent != -1 || !subtreeHasUsedBone[i])
+			continue;
+		uint32_t currentBone = i;
+		while (bonesUsedByMesh.find(currentBone) == bonesUsedByMesh.end() && usedBranchCount[currentBone] == 1)
+		{
+			for (uint32_t child = currentBone + 1; child < totalBoneCount; child++)
+				if (skeleton.GetBoneData(child).parent == (int32_t)currentBone && subtreeHasUsedBone[child])
+				{
+					currentBone = child;
+					break;
+				}
+		}
+		keptBones.insert(currentBone);
+	}
+
+	/* Other unused bones between a kept bone and its closest kept ancestor are merged into it, from the top one down. An unused
+	bone with more than one child leading to used bones is merged into each of them */
+	std::unordered_map<uint32_t, std::vector<uint32_t>> mergedChainPerBone;
+	std::unordered_map<uint32_t, int32_t> usedParentPerBone;
+	std::unordered_set<uint32_t> mergedBones;
+	for (uint32_t i = 0; i < totalBoneCount; i++)
+	{
+		if (keptBones.find(i) == keptBones.end())
+			continue;
+		std::vector<uint32_t>& chain = mergedChainPerBone[i];
+		int32_t currentParent = skeleton.GetBoneData(i).parent;
+		while (currentParent != -1 && keptBones.find(currentParent) == keptBones.end())
+		{
+			chain.insert(chain.begin(), currentParent);
+			mergedBones.insert(currentParent);
+			currentParent = skeleton.GetBoneData(currentParent).parent;
+		}
+		usedParentPerBone[i] = currentParent;
+	}
+
+	/* Compute bone remapping, kept bones keep their order so parents stay before their children */
+	std::unordered_map<uint32_t, uint32_t> depthPerBone;
+	std::unordered_map<uint32_t, uint32_t> boneRemapping;
 	uint32_t newBoneIndex = 0;
 #ifdef SF_DEBUG
 	printf("[MeshProcessor] Remove unused bones draft:\n");
 #endif
-	for (uint32_t i = 0; i < skeleton.GetBoneCount(); i++)
+	for (uint32_t i = 0; i < totalBoneCount; i++)
 	{
 #ifdef SF_DEBUG
-		uint32_t currentParent = skeleton.GetBoneData(i).parent;
+		int32_t currentParent = skeleton.GetBoneData(i).parent;
 		if (currentParent == -1)
 			depthPerBone[i] = 0;
 		else
@@ -492,89 +522,144 @@ void sf::MeshProcessor::RemoveUnusedBones(MeshData& mesh, SkeletonData& skeleton
 		for (uint32_t j = 0; j < depthPerBone[i] + 1; j++)
 			printf("   ");
 #endif
-		if (usedBones.find(i) != usedBones.end())
+		if (keptBones.find(i) != keptBones.end())
 		{
 #ifdef SF_DEBUG
-			bool usedByMesh = bonesUsedByMesh.find(i) != bonesUsedByMesh.end();
-			bool usedByAnimation = bonesUsedByAnimation.find(i) != bonesUsedByAnimation.end();
-			printf("used bone (%u -> %u) (mesh: %u, anim: %u)\n", i, newBoneIndex, usedByMesh, usedByAnimation);
+			if (bonesUsedByMesh.find(i) != bonesUsedByMesh.end())
+				printf("used bone (%u -> %u)\n", i, newBoneIndex);
+			else
+				printf("unused, but KEPT bone with %u used branches (%u -> %u)\n", usedBranchCount[i], i, newBoneIndex);
 #endif
 			boneRemapping[i] = newBoneIndex;
 			newBoneIndex++;
 		}
+#ifdef SF_DEBUG
+		else if (mergedBones.find(i) != mergedBones.end())
+			printf("MERGED bone (%u)\n", i);
 		else
-		{
-			if (requiredUnusedParents.find(i) != requiredUnusedParents.end())
-			{
-#ifdef SF_DEBUG
-				printf("unused, but REQUIRED bone (%u -> %u)\n", i, newBoneIndex);
+			printf("UNUSED bone (%u)\n", i);
 #endif
-				boneRemapping[i] = newBoneIndex;
-				newBoneIndex++;
-			}
-#ifdef SF_DEBUG
-			else
-				printf("UNUSED bone (%u)\n", i);
-#endif
-		}
 	}
-	std::unordered_set<uint32_t> requiredBones = usedBones;
-	requiredBones.insert(requiredUnusedParents.begin(), requiredUnusedParents.end());
 
-	uint32_t requiredBoneCount = (uint32_t)requiredBones.size();
-	uint32_t totalBoneCount = (uint32_t)skeleton.GetBoneCount();
-	assert(totalBoneCount >= requiredBoneCount);
-	if (totalBoneCount == requiredBoneCount)
+	uint32_t keptBoneCount = newBoneIndex;
+	assert(totalBoneCount >= keptBoneCount);
+	if (totalBoneCount == keptBoneCount)
 	{
 		printf("[MeshProcessor] All %u bones are in use, skipping\n", totalBoneCount);
 		return;
 	}
-	printf("[MeshProcessor] %u bones are required, and there are %u bones in total, removing %u\n", requiredBoneCount, totalBoneCount, totalBoneCount - requiredBoneCount);
+	printf("[MeshProcessor] Keeping %u of %u bones (%u used by the mesh), removing %u (%u merged into their children)\n", keptBoneCount, totalBoneCount, (uint32_t)bonesUsedByMesh.size(), totalBoneCount - keptBoneCount, (uint32_t)mergedBones.size());
 
-	// Update skeleton
-	std::vector<Transform> newBoneLocalTransforms(newBoneIndex);
-	std::vector<Transform> newBoneTransforms(newBoneIndex);
-	std::vector<BoneData> newBoneData(newBoneIndex);
-	for (uint32_t i = 0; i < skeleton.GetBoneCount(); i++)
-	{
-		if (requiredBones.find(i) == requiredBones.end())
-			continue;
-
-		uint32_t targetBone = boneRemapping[i];
-		newBoneLocalTransforms[targetBone] = skeleton.GetBoneLocalTransform(i);
-		newBoneTransforms[targetBone] = skeleton.GetBoneTransform(i);
-		newBoneData[targetBone] = skeleton.GetBoneData(i);
-		if (skeleton.GetBoneData(i).parent != -1)
-			newBoneData[targetBone].parent = boneRemapping[skeleton.GetBoneData(i).parent];
-	}
-	skeleton.core.skinningTransforms.resize(newBoneIndex);
+	/* Bake merged bone animations into the kept bones below them */
 	for (Animation::SkeletalAnimation& sa : skeleton.animations)
 	{
+		std::unordered_set<uint32_t> animatedBones;
+		for (const Animation::Channel& ch : sa.channels)
+			animatedBones.insert(ch.bone);
+
+		std::vector<Animation::Channel> newChannels;
+		std::unordered_set<uint32_t> bakedBones;
+		for (const auto& [bone, chain] : mergedChainPerBone)
+		{
+			if (chain.size() == 0)
+				continue;
+			bool needsBaking = animatedBones.find(bone) != animatedBones.end();
+			for (uint32_t mergedBone : chain)
+				needsBaking = needsBaking || animatedBones.find(mergedBone) != animatedBones.end();
+			if (!needsBaking)
+				continue;
+			bakedBones.insert(bone);
+
+			/* Sample at every key time of the bone and the bones merged into it */
+			std::set<float> times;
+			for (const Animation::Channel& ch : sa.channels)
+				if (ch.bone == bone || std::find(chain.begin(), chain.end(), ch.bone) != chain.end())
+					times.insert(sa.samplers[ch.samplerIndex].inputs.begin(), sa.samplers[ch.samplerIndex].inputs.end());
+
+			Animation::Sampler translation, rotation, scale;
+			translation.interpolation = rotation.interpolation = scale.interpolation = Animation::Sampler::InterpolationType::LINEAR;
+			std::vector<Transform> pose = skeleton.core.boneLocalTransforms;
+			for (float time : times)
+			{
+				Animation::SampleToBones(sa, pose.data(), time);
+				Transform combined = pose[chain[0]];
+				for (uint32_t j = 1; j < chain.size(); j++)
+					combined.Apply(pose[chain[j]]);
+				combined.Apply(pose[bone]);
+
+				translation.inputs.push_back(time);
+				rotation.inputs.push_back(time);
+				scale.inputs.push_back(time);
+				translation.outputsVec4.push_back(glm::vec4(combined.position, 0.0f));
+				rotation.outputsVec4.push_back(glm::vec4(combined.rotation.x, combined.rotation.y, combined.rotation.z, combined.rotation.w));
+				scale.outputsVec4.push_back(glm::vec4(combined.scale, combined.scale, combined.scale, combined.scale));
+			}
+
+			Animation::Sampler* newSamplers[3] = { &translation, &rotation, &scale };
+			Animation::Channel::PathType paths[3] = { Animation::Channel::PathType::TRANSLATION, Animation::Channel::PathType::ROTATION, Animation::Channel::PathType::SCALE };
+			for (uint32_t j = 0; j < 3; j++)
+			{
+				newChannels.push_back({ paths[j], bone, (uint32_t)sa.samplers.size() });
+				sa.samplers.push_back(*newSamplers[j]);
+			}
+		}
+
+		/* Keep channels of kept bones that were not baked, then add the baked ones */
+		std::erase_if(sa.channels, [&](const Animation::Channel& ch) {
+			return keptBones.find(ch.bone) == keptBones.end() || bakedBones.find(ch.bone) != bakedBones.end(); });
+		sa.channels.insert(sa.channels.end(), newChannels.begin(), newChannels.end());
 		for (Animation::Channel& ch : sa.channels)
 			ch.bone = boneRemapping[ch.bone];
 	}
+
+	/* Update skeleton, a bone's local transform now includes the bones merged into it */
+	std::vector<Transform> newBoneLocalTransforms(keptBoneCount);
+	std::vector<Transform> newBoneTransforms(keptBoneCount);
+	std::vector<BoneData> newBoneData(keptBoneCount);
+	for (const auto& [bone, chain] : mergedChainPerBone)
+	{
+		uint32_t targetBone = boneRemapping[bone];
+		Transform localTransform = chain.size() > 0 ? skeleton.GetBoneLocalTransform(chain[0]) : skeleton.GetBoneLocalTransform(bone);
+		if (chain.size() > 0)
+		{
+			for (uint32_t j = 1; j < chain.size(); j++)
+				localTransform.Apply(skeleton.GetBoneLocalTransform(chain[j]));
+			localTransform.Apply(skeleton.GetBoneLocalTransform(bone));
+		}
+		newBoneLocalTransforms[targetBone] = localTransform;
+		newBoneTransforms[targetBone] = skeleton.GetBoneTransform(bone);
+		newBoneData[targetBone] = skeleton.GetBoneData(bone);
+		newBoneData[targetBone].parent = usedParentPerBone[bone] == -1 ? -1 : boneRemapping[usedParentPerBone[bone]];
+	}
+	skeleton.core.skinningTransforms.resize(keptBoneCount);
 	for (Animation::Node& an : skeleton.nodes)
-		an.single.boneCount = newBoneIndex;
+		an.single.boneCount = keptBoneCount;
 
 	std::unordered_map<uint32_t, TwoBoneIkData> newIkData;
 	for (const auto& [shoulderBone, data] : skeleton.ikData)
 	{
+		if (boneRemapping.find(shoulderBone) == boneRemapping.end() || boneRemapping.find(data.elbowBone) == boneRemapping.end())
+		{
+			printf("[MeshProcessor] Removing two bone ik data of bone %u, one of its bones was removed\n", data.elbowBone);
+			continue;
+		}
 		newIkData[boneRemapping[shoulderBone]] = data;
-		newIkData[boneRemapping[shoulderBone]].elbowBone = boneRemapping[newIkData[boneRemapping[shoulderBone]].elbowBone];
+		newIkData[boneRemapping[shoulderBone]].elbowBone = boneRemapping[data.elbowBone];
 	}
 	skeleton.core.boneLocalTransforms = newBoneLocalTransforms;
 	skeleton.core.boneTransforms = newBoneTransforms;
 	skeleton.core.boneData = newBoneData;
 	skeleton.ikData = newIkData;
 
-	// Update mesh
+	/* Update mesh, zero weight slots of removed bones point at bone 0 */
 	for (uint32_t i = 0; i < mesh.vertexCount; i++)
 	{
 		glm::u16vec4* boneIndicesPointer = mesh.AccessVertexComponent<glm::u16vec4>(Buffer::Component::BoneIndices, i);
-		boneIndicesPointer->x = (uint16_t) boneRemapping[boneIndicesPointer->x];
-		boneIndicesPointer->y = (uint16_t) boneRemapping[boneIndicesPointer->y];
-		boneIndicesPointer->z = (uint16_t) boneRemapping[boneIndicesPointer->z];
-		boneIndicesPointer->w = (uint16_t) boneRemapping[boneIndicesPointer->w];
+		for (uint32_t j = 0; j < 4; j++)
+		{
+			auto remapped = boneRemapping.find((*boneIndicesPointer)[j]);
+			(*boneIndicesPointer)[j] = remapped == boneRemapping.end() ? 0 : (uint16_t) remapped->second;
+		}
 	}
 }
 

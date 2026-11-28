@@ -370,12 +370,21 @@ namespace sf::EntityIntersect {
 	{
 		const Collider& meshCollider = meshEntity.GetComponent<Collider>();
 		assert(meshCollider.mode == CollisionMode::Mesh);
-		Transform meshTransformInverse = meshEntity.GetComponent<Transform>().Inverse();
+		const Transform& meshTransform = meshEntity.GetComponent<Transform>();
+		Transform meshTransformInverse = meshTransform.Inverse();
 		glm::vec3 rayOriginInMeshEntitySpace = meshTransformInverse.ApplyToPoint(rayOrigin);
 		glm::vec3 rayDirInMeshEntitySpace = meshTransformInverse.ApplyToDirection(rayDir);
 		if (!Geometry::IntersectRaySphere(rayOriginInMeshEntitySpace, rayDirInMeshEntitySpace, meshCollider.data.meshData->GetBoundingSphere()))
 			return false;
-		return Geometry::IntersectRayMesh(rayOriginInMeshEntitySpace, rayDirInMeshEntitySpace, *meshCollider.data.meshData, out);
+		if (!Geometry::IntersectRayMesh(rayOriginInMeshEntitySpace, rayDirInMeshEntitySpace, *meshCollider.data.meshData, out))
+			return false;
+		if (out != nullptr)
+		{
+			out->distance *= meshTransform.scale;
+			out->point = meshTransform.ApplyToPoint(out->point);
+			out->normal = meshTransform.ApplyToDirection(out->normal);
+		}
+		return true;
 	}
 
 	inline bool MovingSphereMesh(Entity sphereEntity, const glm::vec3& disp, Entity meshEntity, Geometry::RayHit* out = nullptr)

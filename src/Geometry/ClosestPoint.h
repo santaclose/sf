@@ -3,6 +3,7 @@
 #include "Shapes.h"
 
 #include <utility>
+#include <glm/gtx/norm.hpp>
 
 namespace sf::Geometry
 {

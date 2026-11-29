@@ -387,6 +387,22 @@ namespace sf::EntityIntersect {
 		return true;
 	}
 
+	/* Ray against the entity's collider in its collision mode */
+	inline bool Ray(const glm::vec3& rayOrigin, const glm::vec3& rayDir, Entity entity, Geometry::RayHit* out = nullptr)
+	{
+		switch (entity.GetComponent<Collider>().mode)
+		{
+		case CollisionMode::Sphere: return Geometry::IntersectRaySphere(rayOrigin, rayDir, GetWorldSphere(entity), out);
+		case CollisionMode::Capsule: return Geometry::IntersectRayCapsule(rayOrigin, rayDir, GetWorldCapsule(entity), out);
+		case CollisionMode::Box: return Geometry::IntersectRayBox(rayOrigin, rayDir, GetWorldBox(entity), out);
+		case CollisionMode::MeshBoundingSphere: return Geometry::IntersectRaySphere(rayOrigin, rayDir, GetWorldMeshBoundingSphere(entity), out);
+		case CollisionMode::MeshBoundingAAB: return Geometry::IntersectRayBox(rayOrigin, rayDir, GetWorldMeshBoundingBox(entity), out);
+		case CollisionMode::Mesh: return RayMesh(rayOrigin, rayDir, entity, out);
+		}
+		assert(false);
+		return false;
+	}
+
 	inline bool MovingSphereMesh(Entity sphereEntity, const glm::vec3& disp, Entity meshEntity, Geometry::RayHit* out = nullptr)
 	{
 		const Collider& sphereCollider = sphereEntity.GetComponent<Collider>();

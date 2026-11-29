@@ -2,6 +2,7 @@
 
 #include "Shapes.h"
 #include "Common.h"
+#include "ClosestPoint.h"
 
 #include <MeshData.h>
 
@@ -78,18 +79,25 @@ namespace sf::Geometry
 		float b = 2.0f * glm::dot(rayDir, L);
 		float c = glm::dot(L, L) - sphere.radius * sphere.radius;
 
+		/* A ray starting inside hits at distance 0 */
+		if (c <= 0.0f)
+		{
+			if (out != nullptr)
+			{
+				out->distance = 0.0f;
+				out->point = rayOrigin;
+				out->normal = -rayDir;
+			}
+			return true;
+		}
+
 		float t0, t1;
 		if (!SolveQuadratic(a, b, c, t0, t1))
 			return false;
 
-		// If nearest hit is behind the ray origin,
-		// try the farther intersection.
+		/* Starting outside, both hits are either in front or behind */
 		if (t0 < 0.0f)
-		{
-			t0 = t1;
-			if (t0 < 0.0f)
-				return false;
-		}
+			return false;
 
 		if (out != nullptr)
 		{
@@ -151,6 +159,87 @@ namespace sf::Geometry
 			}
 		}
 		return false;
+	}
+
+	inline bool IntersectRayBox(
+		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
+		const Box& box,
+		RayHit* out = nullptr)
+	{
+		glm::quat inverseOrientation = glm::conjugate(box.orientation);
+		glm::vec3 rayOriginInBoxSpace = inverseOrientation * (rayOrigin - box.center);
+		glm::vec3 rayDirInBoxSpace = inverseOrientation * rayDir;
+		RayHit rh;
+		if (!IntersectRayAAB(rayOriginInBoxSpace, rayDirInBoxSpace, -box.size * 0.5f, box.size * 0.5f, &rh))
+			return false;
+		if (out != nullptr)
+		{
+			out->distance = rh.distance;
+			out->point = rayOrigin + rayDir * rh.distance;
+			out->normal = rh.distance == 0.0f ? -rayDir : box.orientation * rh.normal;
+		}
+		return true;
+	}
+
+	inline bool IntersectRayCapsule(
+		const glm::vec3& rayOrigin, const glm::vec3& rayDir,
+		const Capsule& capsule,
+		RayHit* out = nullptr)
+	{
+		glm::vec3 ba = capsule.centerB - capsule.centerA;
+		glm::vec3 oa = rayOrigin - capsule.centerA;
+		float baba = glm::dot(ba, ba);
+		float closestAlongSegment = baba > 0.0f ? glm::clamp(glm::dot(oa, ba) / baba, 0.0f, 1.0f) : 0.0f;
+		glm::vec3 fromSegment = oa - ba * closestAlongSegment;
+		if (glm::dot(fromSegment, fromSegment) <= capsule.radius * capsule.radius)
+		{
+			if (out != nullptr)
+			{
+				out->distance = 0.0f;
+				out->point = rayOrigin;
+				out->normal = -rayDir;
+			}
+			return true;
+		}
+
+		RayHit closest;
+		closest.distance = INFINITY;
+
+		/* Cylinder side, only where it's between both centers */
+		float bard = glm::dot(ba, rayDir);
+		float baoa = glm::dot(ba, oa);
+		float a = baba * glm::dot(rayDir, rayDir) - bard * bard;
+		float b = baba * glm::dot(rayDir, oa) - baoa * bard;
+		float c = baba * glm::dot(oa, oa) - baoa * baoa - capsule.radius * capsule.radius * baba;
+		float h = b * b - a * c;
+		if (a > 1e-8f && h >= 0.0f)
+		{
+			float t = (-b - glm::sqrt(h)) / a;
+			float y = baoa + t * bard;
+			if (t >= 0.0f && y > 0.0f && y < baba)
+			{
+				closest.distance = t;
+				closest.point = rayOrigin + rayDir * t;
+				closest.normal = glm::normalize(closest.point - (capsule.centerA + ba * (y / baba)));
+			}
+		}
+
+		const glm::vec3* centers[2] = { &capsule.centerA, &capsule.centerB };
+		for (const glm::vec3* center : centers)
+		{
+			Sphere sphere;
+			sphere.center = *center;
+			sphere.radius = capsule.radius;
+			RayHit rh;
+			if (IntersectRaySphere(rayOrigin, rayDir, sphere, &rh) && rh.distance < closest.distance)
+				closest = rh;
+		}
+
+		if (closest.distance == INFINITY)
+			return false;
+		if (out != nullptr)
+			*out = closest;
+		return true;
 	}
 
 	inline bool IntersectRayMesh(

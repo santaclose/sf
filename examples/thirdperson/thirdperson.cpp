@@ -219,7 +219,6 @@ namespace sf
 		Material treeLeavesMaterial;
 		Terrain terrain;
 
-		const glm::vec3 treeLeavesColor = { 0.0f, 0.44f, 0.0f };
 		const glm::vec3 treeBranchColor = { 128.0f / 255.0f, 96.0f / 255.0f, 89.0f / 255.0f };
 		const glm::vec3 skinColor = { 0.82f, 0.66f, 0.52f };
 		const glm::vec3 eyeColor = { 1.0f, 1.0f, 1.0f };
@@ -794,6 +793,9 @@ namespace sf
 			}, "assets/examples/");
 
 		eyeColorBitmap.CreateFromFile("assets/examples/eye_c.png");
+		euroAshLeafBitmap.CreateFromFile("assets/examples/rb3d/AshFoliage_diffuse.png");
+		/* Matches the alpha threshold in tree.frag so distant leaves don't thin out */
+		euroAshLeafBitmap.alphaCoverageThreshold = 0.8f;
 
 		characterMaterial.vertShaderFilePath = "assets/shaders/default.vert";
 		characterMaterial.fragShaderFilePath = "examples/thirdperson/buildingObject.frag";
@@ -820,17 +822,9 @@ namespace sf
 		genericMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
 
 		treeLeavesMaterial.vertShaderFilePath = "assets/shaders/default.vert";
-		treeLeavesMaterial.fragShaderFilePath = "examples/thirdperson/generic.frag";
-		treeLeavesMaterial.uniforms["color"] = { DataType::vec3f32, nullptr };
-		treeLeavesMaterial.uniforms["useColorSampler"] = { DataType::b, 0 };
-		treeLeavesMaterial.uniforms["colorSampler"] = { DataType::bitmap, nullptr };
-		treeLeavesMaterial.uniforms["useAoSampler"] = { DataType::b, 0 };
-		treeLeavesMaterial.uniforms["aoSampler"] = { DataType::bitmap, nullptr };
-		treeLeavesMaterial.uniforms["aoSamplerOrigin"] = { DataType::vec3f32, nullptr };
-		treeLeavesMaterial.uniforms["aoSamplerSize"] = { DataType::vec3f32, nullptr };
-		treeLeavesMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
-		treeLeavesMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
-		treeLeavesMaterial.drawMode = MaterialDrawMode::Lines;
+		treeLeavesMaterial.fragShaderFilePath = "examples/thirdperson/tree.frag";
+		treeLeavesMaterial.uniforms["texSampler"] = { DataType::bitmap, &euroAshLeafBitmap };
+		treeLeavesMaterial.usesAlphaToCoverage = true;
 		treeLeavesMaterial.isDoubleSided = true;
 
 		buildingMaterial.vertShaderFilePath = "assets/shaders/default.vert";
@@ -1063,7 +1057,6 @@ namespace sf
 				assert(m.uniformOverrides.size() == 2);
 				m.uniformOverrides[0]["color"].p = &treeBranchColor;
 				m.materials[1] = &treeLeavesMaterial;
-				m.uniformOverrides[1]["color"].p = &treeLeavesColor;
 				Collider& treeCollider = trees.back().AddComponent<Collider>();
 				treeCollider.mode = CollisionMode::MeshBoundingSphere;
 				treeCollider.data.meshData = treeLodGroup->GetMeshDataForLOD(0);
@@ -1112,8 +1105,8 @@ namespace sf
 				tt = t;
 				Collider& treeLeavesCol = treeLeavesColliders.back().AddComponent<Collider>();
 				treeLeavesCol.mode = CollisionMode::Sphere;
-				treeLeavesCol.data.sphere.center = glm::vec3(0.0f, 5.0f, 0.0f);
-				treeLeavesCol.data.sphere.radius = 3.0f;
+				treeLeavesCol.data.sphere.center = glm::vec3(0.0f, 12.0f, 0.0f);
+				treeLeavesCol.data.sphere.radius = 5.75f;
 				treeLeavesColliders.back().MakeStatic();
 			}
 		}

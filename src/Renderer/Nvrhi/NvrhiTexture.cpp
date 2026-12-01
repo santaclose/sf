@@ -6,6 +6,7 @@
 #include <cassert>
 
 #include <Renderer/Nvrhi/NvrhiContext.h>
+#include <Renderer/Mipmap.h>
 
 namespace sf::Renderer::Nvrhi
 {
@@ -48,31 +49,6 @@ namespace sf::Renderer::Nvrhi
 			{
 				memcpy(&out[i * 4 * channelSize], bitmap.buffer + i * 3 * channelSize, 3 * channelSize);
 				memcpy(&out[(i * 4 + 3) * channelSize], one, channelSize);
-			}
-			return out;
-		}
-
-		/* Box filter for 8 bit data, matching what glGenerateMipmap does for these textures */
-		std::vector<uint8_t> DownsampleU8(const std::vector<uint8_t>& source, const glm::uvec3& sourceSize, const glm::uvec3& targetSize, uint32_t channelCount)
-		{
-			std::vector<uint8_t> out(targetSize.x * targetSize.y * targetSize.z * channelCount);
-			for (uint32_t z = 0; z < targetSize.z; z++)
-			for (uint32_t y = 0; y < targetSize.y; y++)
-			for (uint32_t x = 0; x < targetSize.x; x++)
-			{
-				for (uint32_t c = 0; c < channelCount; c++)
-				{
-					uint32_t sum = 0, count = 0;
-					for (uint32_t dz = 0; dz < (sourceSize.z > 1 ? 2u : 1u); dz++)
-					for (uint32_t dy = 0; dy < (sourceSize.y > 1 ? 2u : 1u); dy++)
-					for (uint32_t dx = 0; dx < (sourceSize.x > 1 ? 2u : 1u); dx++)
-					{
-						glm::uvec3 s = glm::min(glm::uvec3(x * 2 + dx, y * 2 + dy, z * 2 + dz), sourceSize - glm::uvec3(1));
-						sum += source[((s.z * sourceSize.y + s.y) * sourceSize.x + s.x) * channelCount + c];
-						count++;
-					}
-					out[((z * targetSize.y + y) * targetSize.x + x) * channelCount + c] = (uint8_t) ((sum + count / 2) / count);
-				}
 			}
 			return out;
 		}
@@ -123,14 +99,25 @@ nvrhi::TextureHandle sf::Renderer::Nvrhi::CreateTextureFromBitmap(const Bitmap& 
 	nvrhi::TextureHandle texture = GetDevice()->createTexture(desc);
 
 	nvrhi::ICommandList* commandList = GetCommandList();
+	/* Each mip is built from the previous one before its alpha gets scaled */
+	bool preserveAlphaCoverage = mipLevels > 1 && channelCount == 4 && bitmap.alphaCoverageThreshold > 0.0f;
+	float alphaCoverage = preserveAlphaCoverage ? Mipmap::AlphaCoverageU8(level, channelCount, bitmap.alphaCoverageThreshold) : 0.0f;
+
 	glm::uvec3 levelSize = size;
 	for (uint32_t mip = 0; mip < mipLevels; mip++)
 	{
-		commandList->writeTexture(texture, 0, mip, level.data(), levelSize.x * texelSize, levelSize.x * levelSize.y * texelSize);
+		if (preserveAlphaCoverage && mip > 0)
+		{
+			std::vector<uint8_t> scaledLevel = level;
+			Mipmap::ScaleAlphaToCoverageU8(scaledLevel, channelCount, alphaCoverage, bitmap.alphaCoverageThreshold);
+			commandList->writeTexture(texture, 0, mip, scaledLevel.data(), levelSize.x * texelSize, levelSize.x * levelSize.y * texelSize);
+		}
+		else
+			commandList->writeTexture(texture, 0, mip, level.data(), levelSize.x * texelSize, levelSize.x * levelSize.y * texelSize);
 		if (mip + 1 < mipLevels)
 		{
 			glm::uvec3 nextSize = glm::max(levelSize / 2u, glm::uvec3(1));
-			level = DownsampleU8(level, levelSize, nextSize, channelCount);
+			level = Mipmap::DownsampleU8(level, levelSize, nextSize, channelCount);
 			levelSize = nextSize;
 		}
 	}

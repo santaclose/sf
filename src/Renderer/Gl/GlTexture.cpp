@@ -1,8 +1,11 @@
 #include "GlTexture.h"
 
 #include <string>
+#include <vector>
 #include <cassert>
 #include <iostream>
+
+#include <Renderer/Mipmap.h>
 
 void sf::GlTexture::Create(uint32_t width, uint32_t height, uint32_t depth, int channelCount, DataType storageDataType, WrapMode wrapMode, bool mipmap)
 {
@@ -92,7 +95,24 @@ void sf::GlTexture::CreateFromBitmap(const Bitmap& bitmap, WrapMode wrapMode, bo
 		glTexImage3D(GL_TEXTURE_3D, 0, internalFormat == -1 ? deducedInternalFormat : internalFormat, this->width, this->height, this->depth, 0, format, type, bitmap.buffer);
 	}
 
-	if (mipmap)
+	/* Alpha tested textures get their mipmaps built here to keep their coverage, see NvrhiTexture */
+	bool preserveAlphaCoverage = mipmap && texTarget == GL_TEXTURE_2D && this->storageDataType == DataType::u8 && this->channelCount == 4 && bitmap.alphaCoverageThreshold > 0.0f;
+	if (preserveAlphaCoverage)
+	{
+		std::vector<uint8_t> level(bitmap.buffer, bitmap.buffer + this->width * this->height * 4);
+		float alphaCoverage = Renderer::Mipmap::AlphaCoverageU8(level, 4, bitmap.alphaCoverageThreshold);
+		glm::uvec3 levelSize(this->width, this->height, 1);
+		for (int mip = 1; levelSize.x > 1 || levelSize.y > 1; mip++)
+		{
+			glm::uvec3 nextSize = glm::max(levelSize / 2u, glm::uvec3(1));
+			level = Renderer::Mipmap::DownsampleU8(level, levelSize, nextSize, 4);
+			levelSize = nextSize;
+			std::vector<uint8_t> scaledLevel = level;
+			Renderer::Mipmap::ScaleAlphaToCoverageU8(scaledLevel, 4, alphaCoverage, bitmap.alphaCoverageThreshold);
+			glTexImage2D(GL_TEXTURE_2D, mip, internalFormat == -1 ? deducedInternalFormat : internalFormat, levelSize.x, levelSize.y, 0, format, type, scaledLevel.data());
+		}
+	}
+	else if (mipmap)
 		glGenerateMipmap(texTarget);
 
 	glBindTexture(texTarget, 0);

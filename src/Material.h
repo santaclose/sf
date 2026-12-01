@@ -64,7 +64,7 @@ namespace sf
 		bool isDoubleSided = false;
 		bool usesAlphaToCoverage = false;
 		MaterialDrawMode drawMode = MaterialDrawMode::Fill;
-		MaterialBlendMode blendMode = MaterialBlendMode::Alpha;
+		MaterialBlendMode blendMode = MaterialBlendMode::None;
 		uint32_t tessPatchVertexCount;
 		std::string tessSpacing;
 		std::string tessWinding;

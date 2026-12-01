@@ -1,7 +1,16 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <random>
+#include <vector>
+#include <algorithm>
 #include <MeshProcessor.h>
+#include <AmbientOcclusion.h>
+#include <Geometry/Ray.h>
+#include <Scene/Scene.h>
+#include <Scene/Entity.h>
+#include <EntityIntersect.h>
+#include <Math.hpp>
 
 namespace sf
 {
@@ -9,6 +18,8 @@ namespace sf
 	{
 		Buffer::Layout vertexBufferLayout;
 		Bitmap heightmap;
+		/* White until BakeAmbientOcclusion is called */
+		Bitmap aoBitmap;
 		glm::vec3 origin;
 		Material material;
 		Entity entity;
@@ -26,6 +37,8 @@ namespace sf
 			this->heightmap.CreateFromFile(heightmapFilePath);
 			assert(this->heightmap.width == this->heightmap.height);
 			this->heightmapResolution = this->heightmap.width;
+			uint8_t noOcclusion = 255;
+			this->aoBitmap.CreateSolid(DataType::u8, 1, this->heightmapResolution, this->heightmapResolution, 1, &noOcclusion);
 			uint32_t patchCount = this->heightmapResolution / heightmapPixelsPerPatch;
 
 			this->material.vertShaderFilePath = "assets/shaders/terrain.vert";
@@ -37,11 +50,13 @@ namespace sf
 			this->material.tessPatchVertexCount = 4;
 			this->material.uniforms["heightmapTexture"].dataType = DataType::bitmap;
 			this->material.uniforms["heightmapTexture"].data.p = &this->heightmap;
+			this->material.uniforms["aoTexture"].dataType = DataType::bitmap;
+			this->material.uniforms["aoTexture"].data.p = &this->aoBitmap;
 			// this->material.uniforms["heightmapRes"].dataType = DataType::u32;
 			// this->material.uniforms["heightmapRes"].data.u32 = this->heightmapResolution;
 			this->material.uniforms["maxHeight"].dataType = DataType::f32;
 			this->material.uniforms["maxHeight"].data.f32 = this->maxHeight;
-			this->material.drawMode = MaterialDrawMode::Lines;
+			// this->material.drawMode = MaterialDrawMode::Lines;
 
 			MeshProcessor::GenerateGrid(this->vertexBufferLayout, this->mesh, patchCount + 1, patchCount + 1, this->heightmapResolution, this->heightmapResolution, heightmapPixelSize * ((float)(this->heightmapResolution - 1) / (float)patchCount), true);
 
@@ -49,6 +64,129 @@ namespace sf
 			Transform& e_t = this->entity.AddComponent<Transform>();
 			e_t.position = this->origin;
 			this->entity.AddComponent<Mesh>(&this->mesh, &this->material);
+		}
+
+		/* Call it before the terrain is first drawn, its texture is uploaded then. Rays start rayOriginOffset above
+		each pixel and are blocked by the terrain and the scene's static colliders */
+		void BakeAmbientOcclusion(Scene& scene, const VertexAmbientOcclusionBakerConfig* config = nullptr)
+		{
+			assert(this->heightmap.dataType == DataType::u16);
+			assert(this->heightmap.channelCount == 1);
+
+			VertexAmbientOcclusionBakerConfig autoConfig;
+			if (config == nullptr)
+			{
+				/* Rays reach 64 pixels instead of the whole terrain, every pixel casting rays that far would be too slow */
+				autoConfig.rayCount = 128;
+				autoConfig.rayDistance = 64.0f * this->heightmapPixelSize;
+				autoConfig.falloff = autoConfig.rayDistance * 1.1f;
+				autoConfig.denoisePasses = 30;
+				autoConfig.onlyCastRaysUpwards = true;
+				config = &autoConfig;
+			}
+
+			/* Heights between pixels are interpolated like the terrain's texture sampling, x and y are in pixels */
+			uint32_t width = this->heightmap.width;
+			uint32_t height = this->heightmap.height;
+			const uint16_t* heights = (const uint16_t*) this->heightmap.buffer;
+			auto heightAt = [&](float x, float y)
+			{
+				uint32_t x0 = (uint32_t) x;
+				uint32_t y0 = (uint32_t) y;
+				uint32_t x1 = glm::min(x0 + 1, width - 1);
+				uint32_t y1 = glm::min(y0 + 1, height - 1);
+				float fx = x - (float) x0;
+				float fy = y - (float) y0;
+				float h = glm::mix(
+					glm::mix((float) heights[y0 * width + x0], (float) heights[y0 * width + x1], fx),
+					glm::mix((float) heights[y1 * width + x0], (float) heights[y1 * width + x1], fx), fy);
+				return this->origin.y + h / 65535.0f * this->maxHeight;
+			};
+			uint16_t highestPixel = *std::max_element(heights, heights + width * height);
+			float terrainTop = this->origin.y + (float) highestPixel / 65535.0f * this->maxHeight;
+
+			/* Marches in steps of half a pixel to the first point below the terrain, then halves the last step around it.
+			Rays leaving the terrain or going up past its highest point don't hit it */
+			auto castRayTerrain = [&](const glm::vec3& rayOrigin, const glm::vec3& rayDir, float& outDistance)
+			{
+				auto belowTerrain = [&](float t, bool& outsideTerrain)
+				{
+					glm::vec3 p = rayOrigin + rayDir * t;
+					float x = (p.x - this->origin.x) / this->heightmapPixelSize;
+					float y = (this->origin.z - p.z) / this->heightmapPixelSize;
+					outsideTerrain = x < 0.0f || y < 0.0f || x > (float) (width - 1) || y > (float) (height - 1);
+					return !outsideTerrain && p.y < heightAt(x, y);
+				};
+				float step = this->heightmapPixelSize * 0.5f;
+				for (float t = step; t <= config->rayDistance; t += step)
+				{
+					if (rayDir.y >= 0.0f && rayOrigin.y + rayDir.y * t > terrainTop)
+						return false;
+					bool outsideTerrain;
+					if (belowTerrain(t, outsideTerrain))
+					{
+						float above = t - step;
+						float below = t;
+						for (int i = 0; i < 6; i++)
+						{
+							float middle = (above + below) * 0.5f;
+							if (belowTerrain(middle, outsideTerrain))
+								below = middle;
+							else
+								above = middle;
+						}
+						outDistance = below;
+						return true;
+					}
+					if (outsideTerrain)
+						return false;
+				}
+				return false;
+			};
+
+			#pragma omp parallel for
+			for (int j = 0; j < (int) height; j++)
+			{
+				/* Same directions as Random::UnitVec3, with a generator per row so threads don't share one and every bake is the same */
+				std::mt19937 generator(j);
+				std::uniform_real_distribution<float> unitInterval(0.0f, 1.0f);
+				std::vector<std::pair<bool, float>> rayResults(config->rayCount);
+				std::vector<Entity> nearbyColliders;
+				for (uint32_t i = 0; i < width; i++)
+				{
+					glm::vec3 rayOrigin = this->origin + glm::vec3((float) i * this->heightmapPixelSize, 0.0f, -(float) j * this->heightmapPixelSize);
+					rayOrigin.y = heightAt((float) i, (float) j) + config->rayOriginOffset;
+					for (int r = 0; r < config->rayCount; r++)
+					{
+						float phi = unitInterval(generator) * Math::Pi * 2.0f;
+						float cosTheta = unitInterval(generator) * 2.0f - 1.0f;
+						float sinTheta = glm::sqrt(1.0f - cosTheta * cosTheta);
+						glm::vec3 rayDir = glm::vec3(sinTheta * glm::cos(phi), sinTheta * glm::sin(phi), cosTheta);
+						if (config->onlyCastRaysUpwards && rayDir.y < 0.0f)
+							rayDir.y = -rayDir.y;
+
+						float distance = config->rayDistance;
+						bool didHit = castRayTerrain(rayOrigin, rayDir, distance);
+						/* Static colliders only occlude when they're closer than the terrain */
+						scene.QueryStaticColliders(rayOrigin, rayDir, distance, nearbyColliders);
+						for (Entity collider : nearbyColliders)
+						{
+							Geometry::RayHit rh;
+							if (EntityIntersect::Ray(rayOrigin, rayDir, collider, &rh) && rh.distance <= distance)
+							{
+								didHit = true;
+								distance = rh.distance;
+							}
+						}
+						rayResults[r] = { didHit, glm::min(distance, config->rayDistance) };
+					}
+					float ao = AmbientOcclusion::ComputeOcclusion(rayResults, config->rayDistance, config->falloff);
+					uint8_t aou8 = (uint8_t) (ao * 255.0f);
+					this->aoBitmap.SetPixel(glm::uvec2(i, j), &aou8);
+				}
+			}
+
+			AmbientOcclusion::DenoiseBitmap(this->aoBitmap, config->denoisePasses, config->denoiseWeight);
 		}
 
 		bool Sample(const glm::vec3 point, float& outHeight)

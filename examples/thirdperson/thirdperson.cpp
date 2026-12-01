@@ -105,6 +105,7 @@ namespace sf
 		};
 		std::vector<BuildingData> houses;
 
+		std::vector<Entity> treeLeavesColliders;
 		std::vector<Entity> trees;
 		/* Static colliders found by the last collision grid query */
 		std::vector<Entity> nearbyColliders;
@@ -890,7 +891,7 @@ namespace sf
 				std::string aoBitmapFileName = std::string("assets/examples/") + std::string(name) + std::string(".bitmap");
 				if (!buildingAoBitmaps[i].LoadFromFile(aoBitmapFileName.c_str()))
 				{
-					sf::MeshProcessor::AmbientOcclusionBitmapFromVoxelVolume(vv2, buildingAoBitmaps[i]);
+					sf::AmbientOcclusion::AmbientOcclusionBitmapFromVoxelVolume(vv2, buildingAoBitmaps[i]);
 					buildingAoBitmaps[i].SaveToFile(aoBitmapFileName.c_str());
 				}
 
@@ -1052,6 +1053,7 @@ namespace sf
 
 			printf("Placing trees\n");
 			trees.reserve(TREE_COUNT);
+			treeLeavesColliders.reserve(TREE_COUNT);
 			for (int i = 0; i < TREE_COUNT; i++)
 			{
 				trees.emplace_back();
@@ -1104,7 +1106,22 @@ namespace sf
 				treeCollider.data.capsule.centerB = glm::vec3(0.0f, 2.0f, 0.0f);
 				treeCollider.data.capsule.radius = 0.2f * t.scale;
 				trees.back().MakeStatic();
+				treeLeavesColliders.emplace_back();
+				treeLeavesColliders.back() = scene.CreateEntity();
+				Transform& tt = treeLeavesColliders.back().AddComponent<Transform>();
+				tt = t;
+				Collider& treeLeavesCol = treeLeavesColliders.back().AddComponent<Collider>();
+				treeLeavesCol.mode = CollisionMode::Sphere;
+				treeLeavesCol.data.sphere.center = glm::vec3(0.0f, 5.0f, 0.0f);
+				treeLeavesCol.data.sphere.radius = 3.0f;
+				treeLeavesColliders.back().MakeStatic();
 			}
+		}
+
+		/* After placing everything static, its colliders occlude the terrain */
+		printf("Baking terrain ambient occlusion\n");
+		{
+			terrain.BakeAmbientOcclusion(scene);
 		}
 
 		printf("Creating characters\n");
@@ -1120,7 +1137,7 @@ namespace sf
 			{
 				sf::VoxelVolumeData shyvv;
 				shyvv.BuildFromMesh(*shanyungMesh, 0.005);
-				sf::MeshProcessor::ComputeVertexAmbientOcclusion(*shanyungMesh, &shyvv);
+				sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*shanyungMesh, &shyvv);
 			}
 
 
@@ -1221,7 +1238,7 @@ namespace sf
 			{
 				sf::VoxelVolumeData gunvv;
 				gunvv.BuildFromMesh(*gunMesh, 0.01);
-				sf::MeshProcessor::ComputeVertexAmbientOcclusion(*gunMesh, &gunvv);
+				sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*gunMesh, &gunvv);
 			}
 
 			gun = scene.CreateEntity();
@@ -1268,7 +1285,7 @@ namespace sf
 				MeshProcessor::TransformSkeleton(*foxSkeleton, foxImportTransform);
 				sf::VoxelVolumeData foxvv;
 				foxvv.BuildFromMesh(*foxMesh, 0.005);
-				sf::MeshProcessor::ComputeVertexAmbientOcclusion(*foxMesh, &foxvv);
+				sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*foxMesh, &foxvv);
 			}
 			SkinnedMesh& sm = fox.AddComponent<SkinnedMesh>(foxMesh, foxSkeleton, &genericMaterial);
 			assert(sm.uniformOverrides.size() == 1);

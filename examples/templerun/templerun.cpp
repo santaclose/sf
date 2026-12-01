@@ -13,6 +13,7 @@
 #include <Alignment.h>
 #include <FileUtils.h>
 #include <MeshProcessor.h>
+#include <AmbientOcclusion.h>
 #include <VoxelVolumeData.h>
 
 #include <Renderer/Renderer.h>
@@ -311,7 +312,7 @@ namespace sf
 			MeshProcessor::TransformSkeleton(*foxSkeleton, foxImportTransform);
 			VoxelVolumeData foxVoxelVolume;
 			foxVoxelVolume.BuildFromMesh(*foxMesh, 0.005f);
-			MeshProcessor::ComputeVertexAmbientOcclusion(*foxMesh, &foxVoxelVolume);
+			AmbientOcclusion::ComputeVertexAmbientOcclusion(*foxMesh, &foxVoxelVolume);
 
 			fox = scene.CreateEntity();
 			fox.AddComponent<Transform>();

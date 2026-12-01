@@ -8,6 +8,7 @@
 #include <Random.h>
 #include <Input.h>
 #include <MeshProcessor.h>
+#include <AmbientOcclusion.h>
 #include <FileUtils.h>
 
 #include <Renderer/Renderer.h>
@@ -91,7 +92,7 @@ namespace sf
 			ObjImporter::GenerateMeshData(objid, meshVertexBufferLayout, sampleMeshes[i]);
 			VoxelVolumeData vv;
 			vv.BuildFromMesh(sampleMeshes[i], 0.01f);
-			MeshProcessor::ComputeVertexAmbientOcclusion(sampleMeshes[i], &vv);
+			AmbientOcclusion::ComputeVertexAmbientOcclusion(sampleMeshes[i], &vv);
 
 			Transform& e_t = galleryObjects.back().AddComponent<Transform>();
 			if (i == 0)

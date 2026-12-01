@@ -3,9 +3,9 @@ in TE_OUT {
 	vec2 uv;
 } fs_in;
 
-uniform sampler2D heightmapTexture;
+uniform sampler2D aoTexture;
 
 void main()
 {
-	OUT_COLOR = vec4(vec3(texture(heightmapTexture, fs_in.uv).r), 1.0);
+	OUT_COLOR = vec4(vec3(texture(aoTexture, fs_in.uv).r), 1.0);
 }

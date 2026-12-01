@@ -1,6 +1,7 @@
 #include <FileUtils.h>
 #include <VoxelVolumeData.h>
 #include <MeshProcessor.h>
+#include <AmbientOcclusion.h>
 
 #include <fstream>
 #include <sstream>
@@ -54,7 +55,7 @@ namespace hom
 
 			sf::VoxelVolumeData vv;
 			vv.BuildFromMesh(*meshDataPerObject[path], 0.03f);
-			sf::MeshProcessor::ComputeVertexAmbientOcclusion(*meshDataPerObject[path], &vv);
+			sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*meshDataPerObject[path], &vv);
 			meshDataPerObject[path]->SaveToFile(cachedMeshPath.c_str());
 		}
 

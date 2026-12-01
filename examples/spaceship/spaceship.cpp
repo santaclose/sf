@@ -15,6 +15,7 @@
 #include <Components/Transform.h>
 
 #include <MeshProcessor.h>
+#include <AmbientOcclusion.h>
 #include <Math.hpp>
 #include <Random.h>
 #include <FileUtils.h>
@@ -176,7 +177,7 @@ namespace sf
 			generatedMeshes[i].ChangeVertexBufferLayout(generatedMeshesVertexLayout);
 			VoxelVolumeData vv;
 			vv.BuildFromMesh(generatedMeshes[i], 0.01f);
-			MeshProcessor::ComputeVertexAmbientOcclusion(generatedMeshes[i], &vv);
+			AmbientOcclusion::ComputeVertexAmbientOcclusion(generatedMeshes[i], &vv);
 			generatedMeshes[i].SaveToFile(cachedMeshesPath);
 		}
 

@@ -44,14 +44,18 @@ void sf::Scene::ToEntities(const std::vector<entt::entity>& handles, std::vector
 
 void sf::Scene::QueryStaticColliders(const AAB& bounds, std::vector<Entity>& out)
 {
-	collisionGrid.Query(bounds, queryHandles);
-	ToEntities(queryHandles, out);
+	/* A buffer per thread so queries can run in parallel without allocating every time */
+	thread_local std::vector<entt::entity> handles;
+	collisionGrid.Query(bounds, handles);
+	ToEntities(handles, out);
 }
 
 void sf::Scene::QueryStaticColliders(const glm::vec3& origin, const glm::vec3& dir, float maxDistance, std::vector<Entity>& out)
 {
-	collisionGrid.Query(origin, dir, maxDistance, queryHandles);
-	ToEntities(queryHandles, out);
+	/* A buffer per thread so queries can run in parallel without allocating every time */
+	thread_local std::vector<entt::entity> handles;
+	collisionGrid.Query(origin, dir, maxDistance, handles);
+	ToEntities(handles, out);
 }
 
 void sf::Scene::SetCollisionCellSize(float cellSize)

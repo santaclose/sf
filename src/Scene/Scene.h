@@ -4,6 +4,7 @@
 #include <unordered_set>
 #include <vector>
 
+/* Entity::MakeStatic adds entities to an axis aligned grid allowing easy query. */
 #include "CollisionGrid.h"
 
 namespace sf {
@@ -25,9 +26,7 @@ namespace sf {
 		/* Also removes it from the collision grid if it was made static */
 		void DestroyEntity(Entity entity);
 
-		/* Static colliders, added with Entity::MakeStatic, are found through the collision grid without checking
-		every entity. The queries return the static colliders near the bounds or along the ray, which still need
-		an exact test such as EntityIntersect::Intersect */
+		/* Query from the collision grid */
 		void QueryStaticColliders(const AAB& bounds, std::vector<Entity>& out);
 		void QueryStaticColliders(const glm::vec3& origin, const glm::vec3& dir, float maxDistance, std::vector<Entity>& out);
 		inline float GetCollisionCellSize() const { return collisionGrid.GetCellSize(); }
@@ -45,8 +44,6 @@ namespace sf {
 
 		entt::registry registry;
 		CollisionGrid collisionGrid;
-		/* Kept to not allocate on every query */
-		std::vector<entt::entity> queryHandles;
 	};
 
 }

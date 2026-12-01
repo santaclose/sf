@@ -1118,10 +1118,24 @@ namespace sf
 			}
 		}
 
-		/* After placing everything static, its colliders occlude the terrain */
+		/* After placing everything static, its colliders occlude the terrain. Delete the file to bake it again
+		after changing the terrain or what's placed on it */
 		printf("Baking terrain ambient occlusion\n");
 		{
-			terrain.BakeAmbientOcclusion(scene);
+			std::string terrainAoFileName = "assets/examples/terrainAo.bitmap";
+			/* Loaded into another bitmap so the terrain's white one is kept for baking if there's no file */
+			Bitmap cachedTerrainAo;
+			if (cachedTerrainAo.LoadFromFile(terrainAoFileName.c_str()))
+			{
+				assert(cachedTerrainAo.width == terrain.aoBitmap.width && cachedTerrainAo.height == terrain.aoBitmap.height);
+				terrain.aoBitmap.Destroy();
+				terrain.aoBitmap = cachedTerrainAo;
+			}
+			else
+			{
+				terrain.BakeAmbientOcclusion(scene);
+				terrain.aoBitmap.SaveToFile(terrainAoFileName.c_str());
+			}
 		}
 
 		printf("Creating characters\n");

@@ -44,12 +44,13 @@ namespace sf
 	}
 }
 
-bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout)
+bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout)
 {
 	this->material = material;
 	assert(material != nullptr);
 	nvrhi::IDevice* device = Renderer::Nvrhi::GetDevice();
-	if (!Renderer::Nvrhi::CreateProgram(*material, vertexBufferLayout, program))
+	usesParticleBuffer = particleBufferLayout.GetBitmask() != 0u;
+	if (!Renderer::Nvrhi::CreateProgram(*material, vertexBufferLayout, particleBufferLayout, program))
 		return false;
 
 	std::vector<nvrhi::VertexAttributeDesc> attributes;
@@ -90,7 +91,7 @@ bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBu
 	}
 	materialLayout = device->createBindingLayout(materialLayoutDesc);
 
-	if (material->buffers.size() > 0)
+	if (material->buffers.size() > 0 || usesParticleBuffer)
 	{
 		nvrhi::BindingLayoutDesc bufferLayoutDesc;
 		bufferLayoutDesc.setVisibility(nvrhi::ShaderType::All)
@@ -113,8 +114,11 @@ bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBu
 			bufferLayoutDesc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV(i));
 			bufferSetDesc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(i, buffers.back()));
 		}
+		if (usesParticleBuffer)
+			bufferLayoutDesc.addItem(nvrhi::BindingLayoutItem::StructuredBuffer_SRV((uint32_t) material->buffers.size()));
 		bufferLayout = device->createBindingLayout(bufferLayoutDesc);
-		bufferBindingSet = device->createBindingSet(bufferSetDesc, bufferLayout);
+		if (!usesParticleBuffer)
+			bufferBindingSet = device->createBindingSet(bufferSetDesc, bufferLayout);
 	}
 	return true;
 }
@@ -125,6 +129,7 @@ void sf::NvrhiMaterial::Delete()
 	meshletPipelines.clear();
 	bindingSets.clear();
 	bufferBindingSet = nullptr;
+	particleBufferBindingSets.clear();
 	buffers.clear();
 	textures.clear();
 	lastBoundTextures.clear();
@@ -280,7 +285,8 @@ void sf::NvrhiMaterial::SetUniform(const std::string& name, const int32_t* value
 		Renderer::Nvrhi::WriteUniform(uniformData.data(), uniform->second, values, valueCount);
 }
 
-void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides)
+void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides,
+	nvrhi::IBuffer* particleBuffer)
 {
 	std::unordered_map<std::string, nvrhi::ITexture*> boundTextures;
 	for (const std::pair<const std::string, Uniform>& uniformPair : material->uniforms)
@@ -379,8 +385,27 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 		uploadFrameIndex = Renderer::Nvrhi::GetFrameIndex();
 	}
 	bindings.push_back(bindingSet);
-	if (bufferBindingSet)
+	if (usesParticleBuffer)
+	{
+		assert(particleBuffer != nullptr);
+		nvrhi::BindingSetHandle& particleBindingSet = particleBufferBindingSets[particleBuffer];
+		if (!particleBindingSet)
+		{
+			nvrhi::BindingSetDesc desc;
+			for (uint32_t i = 0; i < buffers.size(); i++)
+				desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV(i, buffers[i]));
+			desc.addItem(nvrhi::BindingSetItem::StructuredBuffer_SRV((uint32_t) buffers.size(), particleBuffer));
+			particleBindingSet = Renderer::Nvrhi::GetDevice()->createBindingSet(desc, bufferLayout);
+		}
+		bindings.push_back(particleBindingSet);
+	}
+	else if (bufferBindingSet)
 		bindings.push_back(bufferBindingSet);
+}
+
+void sf::NvrhiMaterial::ReleaseParticleBuffer(nvrhi::IBuffer* particleBuffer)
+{
+	particleBufferBindingSets.erase(particleBuffer);
 }
 
 void sf::NvrhiMaterial::ClearBindingSets()

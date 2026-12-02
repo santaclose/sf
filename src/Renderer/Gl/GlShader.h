@@ -39,7 +39,8 @@ namespace sf {
 		int GetUniformLocation(const std::string& name);
 		int GetOrAssignTextureIndex(const std::string& uniform);
 	public:
-		void Create(const Material& material, Buffer::Layout vertexBufferLayout);
+		/* A non empty particleBufferLayout declares the PARTICLES buffer after the material's buffers */
+		void Create(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u);
 
 		void CreateComputeFromFile(const std::string& computeShaderPath);
 

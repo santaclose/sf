@@ -80,8 +80,9 @@ namespace sf::Renderer
 		uint32_t currentParticle = 0;
 		uint32_t particlesToWaitFor = 0;
 		bool emitRequested = false; // emit can be true in frames between emissions
+		std::vector<uint8_t> particles; // laid out as ParticleSystem::particleBufferLayout
+		nvrhi::BufferHandle buffer;
 	};
-	std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystemData;
 
 	/* Materials owned by the renderer instead of the game */
 	struct InternalMaterial
@@ -110,6 +111,7 @@ namespace sf::Renderer
 
 		std::unordered_map<const MeshData*, MeshGpuData> meshes;
 		std::unordered_map<const SkeletonData*, SkeletonGpuData> skeletons;
+		std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystems;
 		std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>> materials;
 
 		InternalMaterial lineMaterial;
@@ -213,17 +215,19 @@ namespace sf::Renderer
 		return meshGpuData;
 	}
 
-	NvrhiMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout)
+	/* A particle buffer layout changes the shader, so it is part of the key */
+	NvrhiMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u)
 	{
 		assert(material != nullptr);
-		uint32_t secondKey = vertexBufferLayout.GetBitmask();
+		/* Component::MAX <= 16, so each layout fits in 16 bits */
+		uint32_t secondKey = vertexBufferLayout.GetBitmask() | (particleBufferLayout.GetBitmask() << 16);
 		std::unordered_map<uint32_t, NvrhiMaterial*>& perLayout = gpu->materials[material];
 		std::unordered_map<uint32_t, NvrhiMaterial*>::iterator it = perLayout.find(secondKey);
 		if (it != perLayout.end())
 			return it->second;
 
 		NvrhiMaterial* newMaterial = new NvrhiMaterial();
-		if (!newMaterial->Create(material, vertexBufferLayout))
+		if (!newMaterial->Create(material, vertexBufferLayout, particleBufferLayout))
 		{
 			/* Remember the failure so the shader is not compiled again every frame */
 			delete newMaterial;
@@ -479,7 +483,7 @@ namespace sf::Renderer
 
 	void DrawPiece(NvrhiMaterial* material, nvrhi::IBindingSet* rendererBindingSet, const MeshGpuData& meshGpuData,
 		uint32_t drawStart, uint32_t drawEnd, const std::unordered_map<std::string, UniformData>* uniformOverrides,
-		uint32_t instanceCount = 1, bool depthWrite = true)
+		uint32_t instanceCount = 1, bool depthWrite = true, nvrhi::IBuffer* particleBuffer = nullptr)
 	{
 		nvrhi::GraphicsState state;
 		state.pipeline = material->GetPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout,
@@ -489,7 +493,7 @@ namespace sf::Renderer
 		state.framebuffer = gpu->surface->framebuffer;
 		state.viewport.addViewportAndScissorRect(gpu->viewport);
 		state.bindings.push_back(rendererBindingSet);
-		material->Bind(state.bindings, GetMaterialResources(), uniformOverrides);
+		material->Bind(state.bindings, GetMaterialResources(), uniformOverrides, particleBuffer);
 		state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(meshGpuData.vertexBuffer).setSlot(0).setOffset(0) };
 		state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(meshGpuData.indexBuffer).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 
@@ -824,32 +828,39 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 
 void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, const Transform& transform, float deltaTime)
 {
-	NvrhiMaterial* materialToUse = GetOrCreateMaterial(particleSystem.material, particleSystem.meshData->vertexBufferLayout);
+	const Buffer::Layout& particleBufferLayout = particleSystem.particleBufferLayout;
+	NvrhiMaterial* materialToUse = GetOrCreateMaterial(particleSystem.material, particleSystem.meshData->vertexBufferLayout, particleBufferLayout);
 	if (materialToUse == nullptr)
 		return;
-	assert(!particleSystem.dynamic || particleSystem.material->buffers.size() == 1);
 	MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(particleSystem.meshData);
 
-	if (!particleSystem.dynamic)
+	if (!particleSystem.IsDynamic())
 	{
 		sharedGpuData.modelMatrix = transform.ComputeMatrix();
 		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, 0, particleSystem.meshData->indexCount, nullptr, particleSystem.particleCount);
 		return;
 	}
 
-	Buffer::Layout particleBufferLayout = particleSystem.material->buffers[0].layout;
-	uint8_t* perParticleBuffer = particleSystem.material->buffers[0].pointer;
-	uint32_t particleBufferSize = particleSystem.material->buffers[0].size;
-
 	float cycleTotalTime = particleSystem.timeBetweenEmissions * (particleSystem.particleCount / particleSystem.particlesPerEmission);
-	if (particleSystemData.find(&particleSystem) == particleSystemData.end())
+	uint32_t particleSize = particleBufferLayout.GetSize();
+	std::unordered_map<const ParticleSystem*, ParticleSystemData>::iterator it = gpu->particleSystems.find(&particleSystem);
+	if (it == gpu->particleSystems.end())
 	{
 		assert((particleSystem.particleCount % particleSystem.particlesPerEmission) == 0);
-		memset(perParticleBuffer, 0, particleBufferSize);
-		materialToUse->UpdateBufferData(0);
-		particleSystemData[&particleSystem] = ParticleSystemData();
+		ParticleSystemData newData;
+		newData.particles.resize(particleSize * particleSystem.particleCount, 0);
+		newData.buffer = Nvrhi::GetDevice()->createBuffer(nvrhi::BufferDesc()
+			.setByteSize(newData.particles.size())
+			.setStructStride(4)
+			.setInitialState(nvrhi::ResourceStates::ShaderResource)
+			.setKeepInitialState(true)
+			.setDebugName("Particles"));
+		Nvrhi::GetCommandList()->writeBuffer(newData.buffer, newData.particles.data(), newData.particles.size());
+		it = gpu->particleSystems.emplace(&particleSystem, std::move(newData)).first;
 	}
-	ParticleSystemData& data = particleSystemData[&particleSystem];
+	ParticleSystemData& data = it->second;
+	assert(data.particles.size() == particleSize * particleSystem.particleCount);
+	uint8_t* particles = data.particles.data();
 
 	data.emitRequested |= particleSystem.emit;
 	if (data.emissionTimer < 0.0f)
@@ -859,23 +870,17 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
 				uint32_t emittingParticle = (data.currentParticle + i) % particleSystem.particleCount;
-				glm::vec3* emittingParticlePosition = particleBufferLayout.Access<glm::vec3>(perParticleBuffer, Buffer::Component::Position, emittingParticle);
-				glm::quat* emittingParticleRotation = particleBufferLayout.Access<glm::quat>(perParticleBuffer, Buffer::Component::Rotation, emittingParticle);
-				float* emittingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, emittingParticle);
-				float* emittingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, emittingParticle);
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Position) != nullptr)
+					*particleBufferLayout.Access<glm::vec3>(particles, Buffer::Component::Position, emittingParticle) = transform.position;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Rotation) != nullptr)
+					*particleBufferLayout.Access<glm::quat>(particles, Buffer::Component::Rotation, emittingParticle) = transform.rotation;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Scale) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::Scale, emittingParticle) = transform.scale;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::SpawnTime) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::SpawnTime, emittingParticle) = data.cycleCurrentTime;
 
-				*emittingParticlePosition = transform.position;
-				*emittingParticleRotation = transform.rotation;
-				*emittingParticleScale = transform.scale;
-				*emittingParticleSpawnTime = data.cycleCurrentTime;
-
-				if (particleSystem.initialTransform != nullptr)
-				{
-					Transform initial = particleSystem.initialTransform();
-					*emittingParticlePosition += transform.rotation * initial.position;
-					*emittingParticleRotation *= initial.rotation;
-					*emittingParticleScale *= initial.scale;
-				}
+				if (particleSystem.onEmit != nullptr)
+					particleSystem.onEmit(particleBufferLayout.Access(particles, emittingParticle));
 			}
 		}
 		else
@@ -883,17 +888,18 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
 				uint32_t disablingParticle = (data.currentParticle + i) % particleSystem.particleCount;
-				float* disablingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, disablingParticle);
-				float* disablingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, disablingParticle);
-
-				*disablingParticleScale = 0.0f;
-				*disablingParticleSpawnTime = -1.0f;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Scale) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::Scale, disablingParticle) = 0.0f;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::SpawnTime) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::SpawnTime, disablingParticle) = -1.0f;
 			}
 		}
 
-		materialToUse->UpdateBufferData(0,
-			particleBufferLayout.GetSize() * data.currentParticle,
-			particleBufferLayout.GetSize() * particleSystem.particlesPerEmission);
+		/* particleCount is a multiple of particlesPerEmission, so an emission never wraps around the buffer */
+		Nvrhi::GetCommandList()->writeBuffer(data.buffer,
+			particleBufferLayout.Access(particles, data.currentParticle),
+			particleSize * particleSystem.particlesPerEmission,
+			particleSize * data.currentParticle);
 
 		data.emissionTimer += particleSystem.timeBetweenEmissions;
 		if (data.emitRequested)
@@ -910,7 +916,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 		materialToUse->SetUniform("PARTICLE_LIFETIME", &cycleTotalTime);
 		sharedGpuData.modelMatrix = transform.ComputeMatrix();
 		/* Particles are depth tested but do not write depth */
-		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, 0, particleSystem.meshData->indexCount, nullptr, particleSystem.particleCount, false);
+		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, 0, particleSystem.meshData->indexCount, nullptr, particleSystem.particleCount, false, data.buffer);
 	}
 
 	data.emissionTimer -= deltaTime;
@@ -1250,8 +1256,16 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 
 void sf::Renderer::InvalidateParticleSystem(const ParticleSystem& particleSystem)
 {
-	if (particleSystemData.erase(&particleSystem) > 0)
-		printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
+	std::unordered_map<const ParticleSystem*, ParticleSystemData>::iterator it = gpu->particleSystems.find(&particleSystem);
+	if (it == gpu->particleSystems.end())
+		return;
+	/* Materials keep a binding set holding the buffer */
+	for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
+		for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+			if (p.second != nullptr)
+				p.second->ReleaseParticleBuffer(it->second.buffer);
+	gpu->particleSystems.erase(it);
+	printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
 }
 
 void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
@@ -1299,7 +1313,6 @@ void sf::Renderer::Terminate()
 		delete gpu;
 		gpu = nullptr;
 	}
-	particleSystemData.clear();
 	pendingEnvironment.Destroy();
 	Nvrhi::Terminate();
 	Nvrhi::TerminateShaderCompiler();

@@ -78,70 +78,76 @@ namespace sf::ShaderSource
 		return out;
 	}
 
-	std::string GenerateBufferShaderHeader(const sf::Material& material, int descriptorSet)
+	static std::string GenerateBufferDeclaration(const sf::MaterialBuffer& mb, uint32_t binding, int descriptorSet)
+	{
+		std::string out = "";
+		out += "layout (std430, " + (descriptorSet >= 0 ? "set = " + std::to_string(descriptorSet) + ", " : std::string()) + "binding = " + std::to_string(binding) + ") buffer _" + std::string(mb.name) + "\n";
+		out += "{\n\t";
+		switch (mb.dataType)
+		{
+		case sf::DataType::f32:
+			out += "float";
+			break;
+		case sf::DataType::u32:
+			out += "uint";
+			break;
+		case sf::DataType::i32:
+			out += "int";
+			break;
+		default:
+			assert(!"Invalid type for buffer");
+			break;
+		}
+		out += " " + std::string(mb.name) + "[];\n";
+		out += "};\n";
+
+		if (mb.layout == 0u)
+			return out;
+
+		const sf::Buffer::LayoutInfo& layout =  mb.layout.GetInfo();
+		for (const auto& [component, componentInfo] : layout.components)
+		{
+			/* Only 4 byte element buffers are supported */
+			uint32_t stride = layout.GetSize() / 4u;
+			uint32_t baseOffset = componentInfo.byteOffset / 4u;
+			switch (component)
+			{
+			case sf::Buffer::Component::Position:
+				out += "#define " + std::string(mb.name) + "_LOAD_POSITION vec3(" +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "])\n";
+				break;
+			case sf::Buffer::Component::Rotation:
+				out += "#define " + std::string(mb.name) + "_LOAD_ROTATION vec4(" +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "], " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 3) + "])\n";
+				break;
+			case sf::Buffer::Component::Scale:
+				out += "#define " + std::string(mb.name) + "_LOAD_SCALE " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
+				break;
+			case sf::Buffer::Component::SpawnTime:
+				out += "#define " + std::string(mb.name) + "_LOAD_SPAWN_TIME " +
+					std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
+				break;
+			default:
+				assert(!"Buffer component not handled");
+				break;
+			}
+		}
+		return out;
+	}
+
+	std::string GenerateBufferShaderHeader(const sf::Material& material, Buffer::Layout particleBufferLayout, int descriptorSet)
 	{
 		std::string out = "";
 		for (uint32_t i = 0; i < material.buffers.size(); i++)
-		{
-			const sf::MaterialBuffer& mb = material.buffers[i];
-			out += "layout (std430, " + (descriptorSet >= 0 ? "set = " + std::to_string(descriptorSet) + ", " : std::string()) + "binding = " + std::to_string(i) + ") buffer _" + std::string(mb.name) + "\n";
-			out += "{\n\t";
-			switch (mb.dataType)
-			{
-			case sf::DataType::f32:
-				out += "float";
-				break;
-			case sf::DataType::u32:
-				out += "uint";
-				break;
-			case sf::DataType::i32:
-				out += "int";
-				break;
-			default:
-				assert(!"Invalid type for buffer");
-				break;
-			}
-			out += " " + std::string(mb.name) + "[];\n";
-			out += "};\n";
-
-			if (mb.layout == 0u)
-				continue;
-
-			const sf::Buffer::LayoutInfo& layout =  mb.layout.GetInfo();
-			for (const auto& [component, componentInfo] : layout.components)
-			{
-				/* Only 4 byte element buffers are supported */
-				uint32_t stride = layout.GetSize() / 4u;
-				uint32_t baseOffset = componentInfo.byteOffset / 4u;
-				switch (component)
-				{
-				case sf::Buffer::Component::Position:
-					out += "#define " + std::string(mb.name) + "_LOAD_POSITION vec3(" +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "])\n";
-					break;
-				case sf::Buffer::Component::Rotation:
-					out += "#define " + std::string(mb.name) + "_LOAD_ROTATION vec4(" +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 1) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 2) + "], " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 3) + "])\n";
-					break;
-				case sf::Buffer::Component::Scale:
-					out += "#define " + std::string(mb.name) + "_LOAD_SCALE " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
-					break;
-				case sf::Buffer::Component::SpawnTime:
-					out += "#define " + std::string(mb.name) + "_LOAD_SPAWN_TIME " +
-						std::string(mb.name) + "[gl_InstanceID * " + std::to_string(stride) + " + " + std::to_string(baseOffset + 0) + "]\n";
-					break;
-				default:
-					assert(!"Buffer component not handled");
-					break;
-				}
-			}
-		}
+			out += GenerateBufferDeclaration(material.buffers[i], i, descriptorSet);
+		if (particleBufferLayout.GetBitmask() != 0u)
+			out += GenerateBufferDeclaration({ "PARTICLES", nullptr, particleBufferLayout, 0, sf::DataType::f32 }, (uint32_t) material.buffers.size(), descriptorSet);
 		return out;
 	}
 }

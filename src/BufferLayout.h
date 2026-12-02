@@ -48,7 +48,7 @@ namespace sf::Buffer
 		return DataType::f32;
 	}
 
-	static_assert((uint32_t) Component::MAX <= 32u);
+	static_assert((uint32_t) Component::MAX <= 16u);
 
 	struct ComponentInfo
 	{

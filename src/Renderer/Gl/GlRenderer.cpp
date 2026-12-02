@@ -54,6 +54,7 @@ namespace sf::Renderer
 		uint32_t currentParticle = 0;
 		uint32_t particlesToWaitFor = 0;
 		bool emitRequested = false; // emit can be true in frames between emissions
+		std::vector<uint8_t> particles; // laid out as ParticleSystem::particleBufferLayout
 		uint32_t gl_ssbo;
 	};
 
@@ -339,18 +340,20 @@ namespace sf::Renderer
 		glBindVertexArray(0);
 	}
 
-	GlMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout)
+	/* A particle buffer layout changes the shader, so it is part of the key */
+	GlMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u)
 	{
 		assert(material != nullptr);
 
 		/* vertexBufferLayout can be null if using mesh shading */
-		uint32_t secondKey = vertexBufferLayout.GetBitmask();
+		/* Component::MAX <= 16, so each layout fits in 16 bits */
+		uint32_t secondKey = vertexBufferLayout.GetBitmask() | (particleBufferLayout.GetBitmask() << 16);
 
 		if (materials.find(material) != materials.end() && materials[material].find(secondKey) != materials[material].end())
 			return materials[material][secondKey];
 
 		GlMaterial* newMaterial = new GlMaterial();
-		newMaterial->Create(material, vertexBufferLayout);
+		newMaterial->Create(material, vertexBufferLayout, particleBufferLayout);
 		materials[material][secondKey] = newMaterial;
 		return newMaterial;
 	}
@@ -743,16 +746,13 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 
 void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, const Transform& transform, float deltaTime)
 {
-	GlMaterial* materialToUse = GetOrCreateMaterial(particleSystem.material, particleSystem.meshData->vertexBufferLayout);
-	assert(!particleSystem.dynamic || particleSystem.material->buffers.size() == 1);
-	Buffer::Layout particleBufferLayout = particleSystem.material->buffers[0].layout;
-	uint8_t* perParticleBuffer = particleSystem.material->buffers[0].pointer;
-	uint32_t particleBufferSize = particleSystem.material->buffers[0].size;
+	const Buffer::Layout& particleBufferLayout = particleSystem.particleBufferLayout;
+	GlMaterial* materialToUse = GetOrCreateMaterial(particleSystem.material, particleSystem.meshData->vertexBufferLayout, particleBufferLayout);
 
 	if (meshGpuData.find(particleSystem.meshData) == meshGpuData.end()) // create mesh data if not there
 		CreateMeshGpuData(particleSystem.meshData);
 
-	if (!particleSystem.dynamic)
+	if (!particleSystem.IsDynamic())
 	{
 		materialToUse->Bind(rendererUniformVector);
 
@@ -769,73 +769,75 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 	glDepthMask(GL_FALSE); // Do not write to depth buffer
 
 	float cycleTotalTime = particleSystem.timeBetweenEmissions * (particleSystem.particleCount / particleSystem.particlesPerEmission);
+	uint32_t particleSize = particleBufferLayout.GetSize();
 	if (particleSystemData.find(&particleSystem) == particleSystemData.end())
 	{
 		assert((particleSystem.particleCount % particleSystem.particlesPerEmission) == 0);
 		ParticleSystemData newParticleData;
-		memset(perParticleBuffer, 0, particleBufferSize);
-		materialToUse->UpdateBufferData(0);
-		particleSystemData[&particleSystem] = newParticleData;
+		newParticleData.particles.resize(particleSize * particleSystem.particleCount, 0);
+		glGenBuffers(1, &newParticleData.gl_ssbo);
+		glBindBuffer(GL_SHADER_STORAGE_BUFFER, newParticleData.gl_ssbo);
+		glBufferData(GL_SHADER_STORAGE_BUFFER, newParticleData.particles.size(), newParticleData.particles.data(), GL_DYNAMIC_DRAW);
+		particleSystemData[&particleSystem] = std::move(newParticleData);
 	}
+	ParticleSystemData& data = particleSystemData[&particleSystem];
+	assert(data.particles.size() == particleSize * particleSystem.particleCount);
+	uint8_t* particles = data.particles.data();
 
-	particleSystemData[&particleSystem].emitRequested |= particleSystem.emit;
-	if (particleSystemData[&particleSystem].emissionTimer < 0.0f)
+	data.emitRequested |= particleSystem.emit;
+	if (data.emissionTimer < 0.0f)
 	{
-		if (particleSystemData[&particleSystem].emitRequested)
+		if (data.emitRequested)
 		{
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
-				uint32_t emittingParticle = (particleSystemData[&particleSystem].currentParticle + i) % particleSystem.particleCount;
-				glm::vec3* emittingParticlePosition = particleBufferLayout.Access<glm::vec3>(perParticleBuffer, Buffer::Component::Position, emittingParticle);
-				glm::quat* emittingParticleRotation = particleBufferLayout.Access<glm::quat>(perParticleBuffer, Buffer::Component::Rotation, emittingParticle);
-				float* emittingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, emittingParticle);
-				float* emittingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, emittingParticle);
+				uint32_t emittingParticle = (data.currentParticle + i) % particleSystem.particleCount;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Position) != nullptr)
+					*particleBufferLayout.Access<glm::vec3>(particles, Buffer::Component::Position, emittingParticle) = transform.position;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Rotation) != nullptr)
+					*particleBufferLayout.Access<glm::quat>(particles, Buffer::Component::Rotation, emittingParticle) = transform.rotation;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Scale) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::Scale, emittingParticle) = transform.scale;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::SpawnTime) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::SpawnTime, emittingParticle) = data.cycleCurrentTime;
 
-				*emittingParticlePosition = transform.position;
-				*emittingParticleRotation = transform.rotation;
-				*emittingParticleScale = transform.scale;
-				*emittingParticleSpawnTime = particleSystemData[&particleSystem].cycleCurrentTime;
-
-				if (particleSystem.initialTransform != nullptr)
-				{
-					Transform initial = particleSystem.initialTransform();
-					*emittingParticlePosition += transform.rotation * initial.position;
-					*emittingParticleRotation *= initial.rotation;
-					*emittingParticleScale *= initial.scale;
-				}
+				if (particleSystem.onEmit != nullptr)
+					particleSystem.onEmit(particleBufferLayout.Access(particles, emittingParticle));
 			}
 		}
 		else
 		{
 			for (uint32_t i = 0; i < particleSystem.particlesPerEmission; i++)
 			{
-				uint32_t disablingParticle = (particleSystemData[&particleSystem].currentParticle + i) % particleSystem.particleCount;
-				float* disablingParticleScale = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::Scale, disablingParticle);
-				float* disablingParticleSpawnTime = particleBufferLayout.Access<float>(perParticleBuffer, Buffer::Component::SpawnTime, disablingParticle);
-
-				*disablingParticleScale = 0.0f;
-				*disablingParticleSpawnTime = -1.0f;
+				uint32_t disablingParticle = (data.currentParticle + i) % particleSystem.particleCount;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::Scale) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::Scale, disablingParticle) = 0.0f;
+				if (particleBufferLayout.GetComponentInfo(Buffer::Component::SpawnTime) != nullptr)
+					*particleBufferLayout.Access<float>(particles, Buffer::Component::SpawnTime, disablingParticle) = -1.0f;
 			}
 		}
 
-		materialToUse->UpdateBufferData(0,
-			particleBufferLayout.GetSize() * particleSystemData[&particleSystem].currentParticle,
-			particleBufferLayout.GetSize() * particleSystem.particlesPerEmission);
+		/* particleCount is a multiple of particlesPerEmission, so an emission never wraps around the buffer */
+		glBindBuffer(GL_SHADER_STORAGE_BUFFER, data.gl_ssbo);
+		glBufferSubData(GL_SHADER_STORAGE_BUFFER, particleSize * data.currentParticle, particleSize * particleSystem.particlesPerEmission,
+			particleBufferLayout.Access(particles, data.currentParticle));
 
-		particleSystemData[&particleSystem].emissionTimer += particleSystem.timeBetweenEmissions;
-		if (particleSystemData[&particleSystem].emitRequested)
-			particleSystemData[&particleSystem].particlesToWaitFor = particleSystem.particleCount;
-		else if (particleSystemData[&particleSystem].particlesToWaitFor > 0u)
-			particleSystemData[&particleSystem].particlesToWaitFor -=  particleSystem.particlesPerEmission;
-		particleSystemData[&particleSystem].currentParticle = (particleSystemData[&particleSystem].currentParticle + particleSystem.particlesPerEmission) % particleSystem.particleCount;
-		particleSystemData[&particleSystem].emitRequested = false;
+		data.emissionTimer += particleSystem.timeBetweenEmissions;
+		if (data.emitRequested)
+			data.particlesToWaitFor = particleSystem.particleCount;
+		else if (data.particlesToWaitFor > 0u)
+			data.particlesToWaitFor -= particleSystem.particlesPerEmission;
+		data.currentParticle = (data.currentParticle + particleSystem.particlesPerEmission) % particleSystem.particleCount;
+		data.emitRequested = false;
 	}
 
-	if (particleSystemData[&particleSystem].particlesToWaitFor != 0)
+	if (data.particlesToWaitFor != 0)
 	{
 		materialToUse->Bind(rendererUniformVector);
+		/* The particle buffer goes after the material's buffers */
+		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, (uint32_t) particleSystem.material->buffers.size(), data.gl_ssbo);
 
-		materialToUse->shader->SetUniform1f("PARTICLE_CYCLE_TIME", particleSystemData[&particleSystem].cycleCurrentTime);
+		materialToUse->shader->SetUniform1f("PARTICLE_CYCLE_TIME", data.cycleCurrentTime);
 		materialToUse->shader->SetUniform1f("PARTICLE_LIFETIME", cycleTotalTime);
 
 		sharedGpuData.modelMatrix = transform.ComputeMatrix();
@@ -847,8 +849,8 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 		glDrawElementsInstanced(GL_TRIANGLES, particleSystem.meshData->indexCount, GL_UNSIGNED_INT, (void*)0, particleSystem.particleCount);
 	}
 
-	particleSystemData[&particleSystem].emissionTimer -= deltaTime;
-	particleSystemData[&particleSystem].cycleCurrentTime = glm::mod(particleSystemData[&particleSystem].cycleCurrentTime + deltaTime, cycleTotalTime);
+	data.emissionTimer -= deltaTime;
+	data.cycleCurrentTime = glm::mod(data.cycleCurrentTime + deltaTime, cycleTotalTime);
 
 	glDepthMask(GL_TRUE); // Restore depth mask
 }

@@ -5,14 +5,14 @@
 #include <Renderer/Gl/GlTexture.h>
 #include <Renderer/Gl/GlCubemap.h>
 
-void sf::GlMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout)
+void sf::GlMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout)
 {
 	this->material = material;
 	assert(material != nullptr);
 	assert((material->vertShaderFilePath.length() > 0 || material->meshShaderFilePath.length() > 0) &&
 		   (material->fragShaderFilePath.length() > 0));
 	shader = new GlShader();
-	shader->Create(*material, vertexBufferLayout);
+	shader->Create(*material, vertexBufferLayout, particleBufferLayout);
 
 	for (const std::pair<std::string, Uniform>& uniformPair : material->uniforms)
 	{

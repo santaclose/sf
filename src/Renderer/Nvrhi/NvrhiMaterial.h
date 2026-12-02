@@ -44,6 +44,9 @@ namespace sf
 		std::unordered_map<std::string, nvrhi::ITexture*> lastBoundTextures;
 		std::vector<nvrhi::BufferHandle> buffers;
 		nvrhi::BindingSetHandle bufferBindingSet;
+		/* Particle systems bind their own buffer after the material's, so they get a buffer binding set each */
+		bool usesParticleBuffer = false;
+		std::unordered_map<nvrhi::IBuffer*, nvrhi::BindingSetHandle> particleBufferBindingSets;
 		std::unordered_map<uint64_t, nvrhi::GraphicsPipelineHandle> pipelines;
 		std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle> meshletPipelines;
 		std::map<std::vector<nvrhi::ITexture*>, nvrhi::BindingSetHandle> bindingSets;
@@ -53,7 +56,7 @@ namespace sf
 		nvrhi::BindingLayoutVector GetBindingLayouts(nvrhi::IBindingLayout* rendererLayout) const;
 
 	public:
-		bool Create(const Material* material, Buffer::Layout vertexBufferLayout);
+		bool Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u);
 		void Delete();
 
 		nvrhi::IGraphicsPipeline* GetPipeline(const nvrhi::FramebufferInfo& framebufferInfo, nvrhi::IBindingLayout* rendererLayout,
@@ -64,8 +67,11 @@ namespace sf
 			NvrhiStencilMode stencilMode = NvrhiStencilMode::None);
 		void SetUniform(const std::string& name, const float* values, uint32_t valueCount = 1);
 		void SetUniform(const std::string& name, const int32_t* values, uint32_t valueCount = 1);
-		/* Uploads the uniform block and appends the material descriptor sets */
-		void Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr);
+		/* Uploads the uniform block and appends the material descriptor sets, particleBuffer is required if created with a particle buffer layout */
+		void Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr,
+			nvrhi::IBuffer* particleBuffer = nullptr);
+		/* Drops the binding set holding the particle buffer, so the buffer can be freed */
+		void ReleaseParticleBuffer(nvrhi::IBuffer* particleBuffer);
 		void UpdateBufferData(uint32_t bufferIndex, uint32_t location = ~0, uint32_t size = ~0);
 		/* Cached binding sets keep their textures alive, called when renderer textures are replaced */
 		void ClearBindingSets();

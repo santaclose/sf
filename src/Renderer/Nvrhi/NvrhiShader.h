@@ -13,7 +13,7 @@ namespace sf::Renderer::Nvrhi
 	/* Descriptor sets used by material shaders */
 	constexpr uint32_t RendererDescriptorSet = 0;       // binding 0: SharedGpuData, binding 1: skinning matrices
 	constexpr uint32_t MaterialDescriptorSet = 1;       // binding 0: loose uniforms, then a texture and a sampler per sampler uniform
-	constexpr uint32_t MaterialBufferDescriptorSet = 2; // binding i: Material::buffers[i]
+	constexpr uint32_t MaterialBufferDescriptorSet = 2; // binding i: Material::buffers[i], then the particle buffer for particle systems
 
 	enum class TextureDimension
 	{
@@ -52,8 +52,9 @@ namespace sf::Renderer::Nvrhi
 	void InitializeShaderCompiler();
 	void TerminateShaderCompiler();
 
-	/* Builds a material program from the same GLSL files the OpenGL backend uses */
-	bool CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, ShaderProgram& programOut);
+	/* Builds a material program from the same GLSL files the OpenGL backend uses,
+	a non empty particleBufferLayout declares the PARTICLES buffer after the material's buffers */
+	bool CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout, ShaderProgram& programOut);
 
 	/* Compiles a single self-contained Vulkan GLSL stage */
 	nvrhi::ShaderHandle CreateShader(nvrhi::ShaderType type, const std::string& source, const char* debugName);

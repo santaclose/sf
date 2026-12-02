@@ -422,7 +422,7 @@ namespace sf::Renderer::Nvrhi
 			if (!TranslateNvMeshShader(meshSource, material.meshShaderFilePath))
 				return false;
 			meshSource = "#version 460\n#extension GL_EXT_mesh_shader : require\n" +
-				ShaderSource::GenerateBufferShaderHeader(material, MaterialBufferDescriptorSet) + meshSource;
+				ShaderSource::GenerateBufferShaderHeader(material, 0u, MaterialBufferDescriptorSet) + meshSource;
 
 			std::vector<StageSource> stages;
 			stages.push_back({ nvrhi::ShaderType::Mesh, meshSource, material.meshShaderFilePath, std::addressof(programOut.mesh) });
@@ -442,7 +442,7 @@ void sf::Renderer::Nvrhi::TerminateShaderCompiler()
 	glslang::FinalizeProcess();
 }
 
-bool sf::Renderer::Nvrhi::CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, ShaderProgram& programOut)
+bool sf::Renderer::Nvrhi::CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout, ShaderProgram& programOut)
 {
 	if (material.UsesMeshShader())
 		return CreateMeshProgram(material, programOut);
@@ -464,7 +464,7 @@ bool sf::Renderer::Nvrhi::CreateProgram(const Material& material, Buffer::Layout
 	/* Same assembly as GlShader */
 	vertSource = "#version 460\n" +
 		ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout) +
-		ShaderSource::GenerateBufferShaderHeader(material, MaterialBufferDescriptorSet) +
+		ShaderSource::GenerateBufferShaderHeader(material, particleBufferLayout, MaterialBufferDescriptorSet) +
 		vertSource;
 	if (material.UsesTessellation())
 	{

@@ -79,7 +79,7 @@ uint32_t sf::GlShader::CompileShader(uint32_t type, const std::string& source)
 	return id;
 }
 
-void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferLayout)
+void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout)
 {
 	if (material.UsesMeshShader())
 	{
@@ -200,7 +200,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	fragShaderSource = std::string((std::istreambuf_iterator<char>(ifs4)),
 		(std::istreambuf_iterator<char>()));
 
-	vertShaderSource = ShaderSource::GenerateBufferShaderHeader(material) + vertShaderSource;
+	vertShaderSource = ShaderSource::GenerateBufferShaderHeader(material, particleBufferLayout) + vertShaderSource;
 	vertShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout) + vertShaderSource;
 	vertShaderSource = "#version 460\n" + vertShaderSource;
 	if (material.UsesTessellation())

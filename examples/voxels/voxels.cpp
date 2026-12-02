@@ -117,20 +117,14 @@ namespace sf
 		{
 			galleryObjects.push_back(scene.CreateEntity());
 			Transform& objectTransform = galleryObjects.back().AddComponent<Transform>();
-			ParticleSystem& objectParticles = galleryObjects.back().AddComponent<ParticleSystem>();
-			objectParticles.dynamic = false;
-			objectParticles.meshData = &Defaults::MeshDataCube();
-			objectParticles.material = &voxelVolumeMaterial;
+			ParticleSystem& objectParticles = galleryObjects.back().AddComponent<ParticleSystem>(&Defaults::MeshDataCube(), &voxelVolumeMaterial);
 			objectParticles.particleCount = monkevvd.GetVoxelCount();
 		}
 
 		{
 			galleryObjects.push_back(scene.CreateEntity());
 			Transform& objectTransform = galleryObjects.back().AddComponent<Transform>();
-			ParticleSystem& objectParticles = galleryObjects.back().AddComponent<ParticleSystem>();
-			objectParticles.dynamic = false;
-			objectParticles.meshData = &Defaults::MeshDataCube();
-			objectParticles.material = &voxelVolumeMaterial;
+			ParticleSystem& objectParticles = galleryObjects.back().AddComponent<ParticleSystem>(&Defaults::MeshDataCube(), &voxelVolumeMaterial);
 			objectParticles.particleCount = monkevvd2.GetVoxelCount();
 		}
 

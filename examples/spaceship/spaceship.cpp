@@ -65,33 +65,32 @@ namespace sf
 			Buffer::Component::Scale,
 			Buffer::Component::SpawnTime
 		});
-		std::vector<uint8_t> particleBuffer;
 
 		Material particleMaterial;
 		Material errtMaterial;
 		Material spaceshipMaterial;
 
 		glm::vec3 currentParticlePos = glm::vec3(0.0f, 0.0f, 0.3f);
-		Transform ParticleInitialTransform()
+		/* The particle starts with the ship's transform, offsets are in the ship's space */
+		void OnParticleEmit(uint8_t* particle)
 		{
-			Transform outTransform;
-			static int initialTransformCounter;
-			outTransform.scale = 0.3f;
-			if (initialTransformCounter % 2)
+			static int emitCounter;
+			glm::vec3 offset = currentParticlePos;
+			if (emitCounter % 2)
 			{
-				outTransform.position = glm::vec3(-currentParticlePos.x, currentParticlePos.y, currentParticlePos.z);
+				offset.x = -offset.x;
 
 				currentParticlePos.x += Random::Float() * 0.5f;
 				if (currentParticlePos.x > 1.0f)
 					currentParticlePos.x -= 1.0f;
 			}
-			else
-			{
-				outTransform.position = currentParticlePos;
-			}
+			emitCounter++;
 
-			initialTransformCounter++;
-			return outTransform;
+			glm::vec3* position = particleBufferLayout.Access<glm::vec3>(particle, Buffer::Component::Position, 0);
+			glm::quat* rotation = particleBufferLayout.Access<glm::quat>(particle, Buffer::Component::Rotation, 0);
+			float* scale = particleBufferLayout.Access<float>(particle, Buffer::Component::Scale, 0);
+			*position += *rotation * offset;
+			*scale *= 0.3f;
 		}
 	}
 
@@ -118,9 +117,6 @@ namespace sf
 		particleMaterial.fragShaderFilePath = "examples/spaceship/particles.frag";
 		particleMaterial.blendMode = MaterialBlendMode::Multiply;
 		particleMaterial.isDoubleSided = true;
-		particleBuffer.resize(particleCount * particleBufferLayout.GetSize());
-		particleMaterial.buffers.resize(1);
-		particleMaterial.buffers[0] = { "PARTICLES" , particleBuffer.data(), particleBufferLayout, (uint32_t) particleBuffer.size(), DataType::f32 };
 
 		e_ship = scene.CreateEntity();
 
@@ -128,14 +124,11 @@ namespace sf
 		GltfImporter::GenerateMeshData(gltfid, shipVertexLayout, shipMesh);
 		Mesh& m_ship = e_ship.AddComponent<Mesh>(&shipMesh, &spaceshipMaterial);
 		Transform& t_ship = e_ship.AddComponent<Transform>();
-		ParticleSystem& ps_ship = e_ship.AddComponent<ParticleSystem>();
-		ps_ship.dynamic = true;
-		ps_ship.meshData = &Defaults::MeshDataPlane();
+		ParticleSystem& ps_ship = e_ship.AddComponent<ParticleSystem>(&Defaults::MeshDataPlane(), &particleMaterial, particleBufferLayout);
 		ps_ship.particleCount = particleCount;
 		ps_ship.timeBetweenEmissions = 0.05f;
 		ps_ship.particlesPerEmission = 8u;
-		ps_ship.material = &particleMaterial;
-		ps_ship.initialTransform = ParticleInitialTransform;
+		ps_ship.onEmit = OnParticleEmit;
 		ps_ship.emit = false;
 
 		e_mainCamera = scene.CreateEntity();

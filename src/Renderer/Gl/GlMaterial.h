@@ -19,7 +19,7 @@ namespace sf {
 		std::unordered_map<const void*, uint32_t> ssbos;
 
 	public:
-		void Create(const Material* material, Buffer::Layout vertexBufferLayout);
+		void Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u);
 		void Delete();
 		void Bind(const std::vector<void*>& rendererUniformVector, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr);
 		void UpdateBufferData(uint32_t bufferIndex, uint32_t location = ~0, uint32_t size = ~0);

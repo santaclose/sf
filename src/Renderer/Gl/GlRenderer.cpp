@@ -55,6 +55,9 @@ namespace sf::Renderer
 		uint32_t particlesToWaitFor = 0;
 		bool emitRequested = false; // emit can be true in frames between emissions
 		std::vector<uint8_t> particles; // laid out as ParticleSystem::particleBufferLayout
+		/* What the system last drew with, so invalidating either of them also drops this */
+		const Material* material = nullptr;
+		const MeshData* meshData = nullptr;
 		uint32_t gl_ssbo;
 	};
 
@@ -96,7 +99,7 @@ namespace sf::Renderer
 
 	std::unordered_map<const SkeletonData*, uint32_t> skeletonSsbos;
 	std::unordered_map<const MeshData*, MeshGpuData> meshGpuData;
-	std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystemData;
+	std::unordered_map<uint32_t, ParticleSystemData> particleSystemData; // by ParticleSystem::id
 	std::unordered_map<const Material*, std::unordered_map<uint32_t, GlMaterial*>> materials;
 
 	struct EnvironmentData
@@ -338,6 +341,24 @@ namespace sf::Renderer
 			(void*)(uint64_t) positionUvVertexLayout.GetComponentInfo(Buffer::Component::UV)->byteOffset);
 
 		glBindVertexArray(0);
+	}
+
+	/* Erases the particle systems that last drew with this material or mesh, either can be null */
+	void EraseParticleSystems(const Material* material, const MeshData* meshData)
+	{
+		std::unordered_map<uint32_t, ParticleSystemData>::iterator it = particleSystemData.begin();
+		while (it != particleSystemData.end())
+		{
+			bool usesMaterial = material != nullptr && it->second.material == material;
+			bool usesMeshData = meshData != nullptr && it->second.meshData == meshData;
+			if (!usesMaterial && !usesMeshData)
+			{
+				it++;
+				continue;
+			}
+			glDeleteBuffers(1, &it->second.gl_ssbo);
+			it = particleSystemData.erase(it);
+		}
 	}
 
 	/* A particle buffer layout changes the shader, so it is part of the key */
@@ -770,7 +791,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 
 	float cycleTotalTime = particleSystem.timeBetweenEmissions * (particleSystem.particleCount / particleSystem.particlesPerEmission);
 	uint32_t particleSize = particleBufferLayout.GetSize();
-	if (particleSystemData.find(&particleSystem) == particleSystemData.end())
+	if (particleSystemData.find(particleSystem.id) == particleSystemData.end())
 	{
 		assert((particleSystem.particleCount % particleSystem.particlesPerEmission) == 0);
 		ParticleSystemData newParticleData;
@@ -778,9 +799,11 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 		glGenBuffers(1, &newParticleData.gl_ssbo);
 		glBindBuffer(GL_SHADER_STORAGE_BUFFER, newParticleData.gl_ssbo);
 		glBufferData(GL_SHADER_STORAGE_BUFFER, newParticleData.particles.size(), newParticleData.particles.data(), GL_DYNAMIC_DRAW);
-		particleSystemData[&particleSystem] = std::move(newParticleData);
+		particleSystemData[particleSystem.id] = std::move(newParticleData);
 	}
-	ParticleSystemData& data = particleSystemData[&particleSystem];
+	ParticleSystemData& data = particleSystemData[particleSystem.id];
+	data.material = particleSystem.material;
+	data.meshData = particleSystem.meshData;
 	assert(data.particles.size() == particleSize * particleSystem.particleCount);
 	uint8_t* particles = data.particles.data();
 
@@ -1140,6 +1163,7 @@ void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 
 void sf::Renderer::InvalidateMeshData(const MeshData& meshData)
 {
+	EraseParticleSystems(nullptr, &meshData);
 	if (meshGpuData.find(&meshData) == meshGpuData.end())
 		return;
 	MeshGpuData& mgd = meshGpuData[&meshData];
@@ -1164,6 +1188,7 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 	uint32_t count = 0;
 	for (const LOD& lod : lodGroup.lods)
 	{
+		EraseParticleSystems(nullptr, lod.meshData);
 		if (meshGpuData.find(lod.meshData) == meshGpuData.end())
 			continue;
 		MeshGpuData& mgd = meshGpuData[lod.meshData];
@@ -1177,17 +1202,9 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 	printf("[Renderer] Invalidated %u GPU meshes for LOD group %p\n", count, &lodGroup);
 }
 
-void sf::Renderer::InvalidateParticleSystem(const ParticleSystem& particleSystem)
-{
-	if (particleSystemData.find(&particleSystem) == particleSystemData.end())
-		return;
-	glDeleteBuffers(1, &particleSystemData[&particleSystem].gl_ssbo);
-	particleSystemData.erase(&particleSystem);
-	printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
-}
-
 void sf::Renderer::InvalidateMaterial(const Material& material)
 {
+	EraseParticleSystems(&material, nullptr);
 	if (materials.find(&material) == materials.end())
 		return;
 	for (auto& p : materials[&material])

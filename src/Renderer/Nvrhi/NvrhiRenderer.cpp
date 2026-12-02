@@ -81,6 +81,9 @@ namespace sf::Renderer
 		uint32_t particlesToWaitFor = 0;
 		bool emitRequested = false; // emit can be true in frames between emissions
 		std::vector<uint8_t> particles; // laid out as ParticleSystem::particleBufferLayout
+		/* What the system last drew with, so invalidating either of them also drops this */
+		const Material* material = nullptr;
+		const MeshData* meshData = nullptr;
 		nvrhi::BufferHandle buffer;
 	};
 
@@ -111,7 +114,7 @@ namespace sf::Renderer
 
 		std::unordered_map<const MeshData*, MeshGpuData> meshes;
 		std::unordered_map<const SkeletonData*, SkeletonGpuData> skeletons;
-		std::unordered_map<const ParticleSystem*, ParticleSystemData> particleSystems;
+		std::unordered_map<uint32_t, ParticleSystemData> particleSystems; // by ParticleSystem::id
 		std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>> materials;
 
 		InternalMaterial lineMaterial;
@@ -235,6 +238,28 @@ namespace sf::Renderer
 		}
 		perLayout[secondKey] = newMaterial;
 		return newMaterial;
+	}
+
+	/* Erases the particle systems that last drew with this material or mesh, either can be null */
+	void EraseParticleSystems(const Material* material, const MeshData* meshData)
+	{
+		std::unordered_map<uint32_t, ParticleSystemData>::iterator it = gpu->particleSystems.begin();
+		while (it != gpu->particleSystems.end())
+		{
+			bool usesMaterial = material != nullptr && it->second.material == material;
+			bool usesMeshData = meshData != nullptr && it->second.meshData == meshData;
+			if (!usesMaterial && !usesMeshData)
+			{
+				it++;
+				continue;
+			}
+			/* Materials keep a binding set holding the buffer */
+			for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
+				for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+					if (p.second != nullptr)
+						p.second->ReleaseParticleBuffer(it->second.buffer);
+			it = gpu->particleSystems.erase(it);
+		}
 	}
 
 	NvrhiMaterial* GetInternalMaterial(InternalMaterial& internalMaterial, Buffer::Layout vertexBufferLayout)
@@ -843,7 +868,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 
 	float cycleTotalTime = particleSystem.timeBetweenEmissions * (particleSystem.particleCount / particleSystem.particlesPerEmission);
 	uint32_t particleSize = particleBufferLayout.GetSize();
-	std::unordered_map<const ParticleSystem*, ParticleSystemData>::iterator it = gpu->particleSystems.find(&particleSystem);
+	std::unordered_map<uint32_t, ParticleSystemData>::iterator it = gpu->particleSystems.find(particleSystem.id);
 	if (it == gpu->particleSystems.end())
 	{
 		assert((particleSystem.particleCount % particleSystem.particlesPerEmission) == 0);
@@ -856,9 +881,11 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 			.setKeepInitialState(true)
 			.setDebugName("Particles"));
 		Nvrhi::GetCommandList()->writeBuffer(newData.buffer, newData.particles.data(), newData.particles.size());
-		it = gpu->particleSystems.emplace(&particleSystem, std::move(newData)).first;
+		it = gpu->particleSystems.emplace(particleSystem.id, std::move(newData)).first;
 	}
 	ParticleSystemData& data = it->second;
+	data.material = particleSystem.material;
+	data.meshData = particleSystem.meshData;
 	assert(data.particles.size() == particleSize * particleSystem.particleCount);
 	uint8_t* particles = data.particles.data();
 
@@ -1231,6 +1258,7 @@ void sf::Renderer::DrawFramebuffer(const Framebuffer& framebuffer, float deltaTi
 
 void sf::Renderer::InvalidateMeshData(const MeshData& meshData)
 {
+	EraseParticleSystems(nullptr, &meshData);
 	if (gpu->meshes.erase(&meshData) > 0)
 		printf("[Renderer] Invalidated GPU mesh for %p\n", &meshData);
 }
@@ -1246,26 +1274,13 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 	uint32_t count = 0;
 	for (const LOD& lod : lodGroup.lods)
 	{
+		EraseParticleSystems(nullptr, lod.meshData);
 		if (gpu->meshes.erase(lod.meshData) == 0)
 			continue;
 		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.meshData);
 		count++;
 	}
 	printf("[Renderer] Invalidated %u GPU meshes for LOD group %p\n", count, &lodGroup);
-}
-
-void sf::Renderer::InvalidateParticleSystem(const ParticleSystem& particleSystem)
-{
-	std::unordered_map<const ParticleSystem*, ParticleSystemData>::iterator it = gpu->particleSystems.find(&particleSystem);
-	if (it == gpu->particleSystems.end())
-		return;
-	/* Materials keep a binding set holding the buffer */
-	for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
-		for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
-			if (p.second != nullptr)
-				p.second->ReleaseParticleBuffer(it->second.buffer);
-	gpu->particleSystems.erase(it);
-	printf("[Renderer] Invalidated GPU particle system for %p\n", &particleSystem);
 }
 
 void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
@@ -1275,6 +1290,7 @@ void sf::Renderer::InvalidateVectorGraphic(const VectorGraphic& vectorGraphic)
 
 void sf::Renderer::InvalidateMaterial(const Material& material)
 {
+	EraseParticleSystems(&material, nullptr);
 	std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>>::iterator it = gpu->materials.find(&material);
 	if (it == gpu->materials.end())
 		return;

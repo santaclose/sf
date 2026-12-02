@@ -21,11 +21,16 @@ namespace sf
 		The emitter's position, rotation and scale and the spawn time are already written for the components the layout has */
 		void(*onEmit)(uint8_t* particle) = nullptr;
 
+		/* Identifies the system's GPU data in the renderers, components aren't copied so each system keeps its own */
+		uint32_t id;
+
 		inline ParticleSystem(const MeshData* meshData, const Material* material, Buffer::Layout particleBufferLayout = Buffer::Layout(0u))
 		{
 			this->meshData = meshData;
 			this->material = material;
 			this->particleBufferLayout = particleBufferLayout;
+			static uint32_t nextId = 0;
+			this->id = nextId++;
 		}
 		inline bool IsDynamic() const { return particleBufferLayout.bitmask != 0u; }
 	};

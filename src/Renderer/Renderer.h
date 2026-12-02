@@ -65,7 +65,6 @@ namespace sf::Renderer {
 	void InvalidateMeshData(const MeshData& meshData);
 	void InvalidateSkeletonData(const SkeletonData& skeletonData);
 	void InvalidateLODGroup(const LODGroup& lodGroup);
-	void InvalidateParticleSystem(const ParticleSystem& particleSystem);
 	void InvalidateMaterial(const Material& material);
 	void InvalidateVectorGraphic(const VectorGraphic& vectorGraphic);
 

@@ -18,6 +18,8 @@ namespace sf::Renderer::Debug {
 		bool skeletonsModelSpace = false;
 		bool meshBoundingSpheres = false;
 		bool skinnedMeshBoundingSpheres = false;
+		/* The camera facing quad each impostor is drawn on */
+		bool impostors = false;
 	};
 
 	struct LineVertex {
@@ -42,6 +44,8 @@ namespace sf::Renderer::Debug {
 
 	void AddMeshBoundingSphere(const Sphere& sphere);
 	void AddSkinnedMeshBoundingSphere(const Sphere& sphere);
+	/* The quad impostor.vert builds around the world space bounding sphere, facing the camera */
+	void AddImpostorQuad(const Sphere& sphere, const glm::vec3& cameraPosition);
 
 	const std::vector<LineVertex>& GetLines();
 	void FrameEnd();

@@ -31,6 +31,12 @@ namespace sf::Renderer::Nvrhi
 	bool BeginFrame();
 	void EndFrame();
 	bool IsFrameActive();
+	/* Records GPU work outside the frame loop, like a frame without a swapchain image.
+	EndOffscreenWork submits it and waits for the GPU, so the results can be read right after */
+	void BeginOffscreenWork();
+	void EndOffscreenWork();
+	/* During a frame or offscreen work, submits what was recorded so far and waits for the GPU, then recording goes on */
+	void SubmitAndWait();
 	/* Increments every frame, volatile buffers need one write per frame before they are used */
 	uint64_t GetFrameIndex();
 

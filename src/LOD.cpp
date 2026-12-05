@@ -10,11 +10,16 @@ bool sf::LODSpec::SaveToFile(const char* targetFile)
 	if (!file)
 		return false;
 
+	/* The type first, then the config to generate the mesh for custom meshes, and the max distance */
 	for (const LODSpecItem& lsi : items)
 	{
-		file << std::to_string(lsi.remeshRes) << " ";
-		file << std::to_string(lsi.ratio) << " ";
-		file << std::to_string(lsi.error) << " ";
+		file << std::to_string((int) lsi.type) << " ";
+		if (lsi.type == LODType::CustomMesh)
+		{
+			file << std::to_string(lsi.remeshRes) << " ";
+			file << std::to_string(lsi.ratio) << " ";
+			file << std::to_string(lsi.error) << " ";
+		}
 		file << std::to_string(lsi.maxDistance) << "\n";
 	}
 
@@ -36,11 +41,24 @@ bool sf::LODSpec::LoadFromFile(const char* targetFile)
 		if (line.length() == 0)
 			continue;
 		items.emplace_back();
+		LODSpecItem& lsi = items.back();
 		std::stringstream ss(line);
-		ss >> items.back().remeshRes;
-		ss >> items.back().ratio;
-		ss >> items.back().error;
-		ss >> items.back().maxDistance;
+		int type;
+		ss >> type;
+		lsi.type = (LODType) type;
+		if (lsi.type == LODType::CustomMesh)
+		{
+			ss >> lsi.remeshRes;
+			ss >> lsi.ratio;
+			ss >> lsi.error;
+		}
+		ss >> lsi.maxDistance;
+		if (ss.fail() || type < (int) LODType::SourceMesh || type > (int) LODType::Impostor)
+		{
+			printf("[LOD] Invalid line in %s: %s\n", targetFile, line.c_str());
+			items.clear();
+			return false;
+		}
 	}
 
 	file.close();
@@ -50,9 +68,16 @@ bool sf::LODSpec::LoadFromFile(const char* targetFile)
 const sf::MeshData* sf::LODGroup::GetMeshDataForLOD(uint32_t lod) const
 {
 	assert(lod < lods.size());
-	if (lods[lod].meshData == nullptr)
+	switch (lods[lod].type)
+	{
+	case LODType::SourceMesh:
 		return sourceMesh;
-	return lods[lod].meshData;
+	case LODType::CustomMesh:
+		return lods[lod].customMesh;
+	default:
+		/* Impostors aren't drawn from mesh data */
+		return nullptr;
+	}
 }
 
 void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
@@ -65,27 +90,30 @@ void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
 	uint32_t lodCount = lodSpec.items.size();
 	assert(lodCount > 0);
 
-	/* +1 for culling, new will initialize the data to 0s */
+	/* +1 for culling, an empty custom mesh. new will initialize the data to 0s */
 	lodMeshes = new MeshData[lodCount + 1];
 	lods.resize(lodCount + 1);
-	lods[lodCount] = { &lodMeshes[lodCount], 0.0f };
+	lods[lodCount] = { LODType::CustomMesh, 0.0f, &lodMeshes[lodCount] };
 
 	for (uint32_t i = 0; i < lodCount; i++)
 	{
 		const LODSpecItem& lsi = lodSpec.items[i];
+		if (lsi.type != LODType::CustomMesh)
+		{
+			lods[i] = { lsi.type, lsi.maxDistance, nullptr };
+			continue;
+		}
 		assert(lsi.ratio > 0.0f && lsi.ratio <= 1.0f);
 
 		if (lsi.remeshRes < 4)
 		{
+			/* Nothing to generate */
 			if (lsi.ratio == 1.0f)
 			{
-				lods[i] = { nullptr, lsi.maxDistance };
+				lods[i] = { LODType::SourceMesh, lsi.maxDistance, nullptr };
+				continue;
 			}
-			else
-			{
-				MeshProcessor::Decimate(meshData, lodMeshes[i], lsi.ratio, lsi.error);
-				lods[i] = { &lodMeshes[i], lsi.maxDistance };
-			}
+			MeshProcessor::Decimate(meshData, lodMeshes[i], lsi.ratio, lsi.error);
 		}
 		else
 		{
@@ -102,14 +130,19 @@ void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
 			}
 
 			MeshProcessor::TransferVertexAttributesFromClosest(meshData, lodMeshes[i]);
-
-			lods[i] = { &lodMeshes[i], lsi.maxDistance };
 		}
+		lods[i] = { LODType::CustomMesh, lsi.maxDistance, &lodMeshes[i] };
 	}
 
 #ifdef SF_DEBUG
 	for (uint32_t i = 0; i < lodCount + 1; i++)
-		printf("[LOD] LOD %u: %u primitives, %f max distance\n", i, GetMeshDataForLOD(i)->indexCount / 3, lods[i].maxDistance);
+	{
+		const MeshData* lodMeshData = GetMeshDataForLOD(i);
+		if (lodMeshData == nullptr)
+			printf("[LOD] LOD %u: impostor, %f max distance\n", i, lods[i].maxDistance);
+		else
+			printf("[LOD] LOD %u: %u primitives, %f max distance\n", i, lodMeshData->indexCount / 3, lods[i].maxDistance);
+	}
 #endif
 }
 
@@ -118,8 +151,8 @@ void sf::LODGroup::Destroy()
 	for (uint32_t i = 0; i < lods.size(); i++)
 	{
 		const LOD& lod = lods[i];
-		if (lod.meshData != nullptr)
-			lod.meshData->Destroy();
+		if (lod.type == LODType::CustomMesh && lod.customMesh != nullptr)
+			lod.customMesh->Destroy();
 	}
 	if (lodMeshes != nullptr)
 		delete[] lodMeshes;

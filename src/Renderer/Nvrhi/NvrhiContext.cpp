@@ -79,6 +79,7 @@ namespace sf::Renderer::Nvrhi
 			std::deque<nvrhi::EventQueryHandle> framesInFlight;
 			std::vector<nvrhi::EventQueryHandle> queryPool;
 			bool frameActive = false;
+			bool offscreenWorkActive = false;
 			uint64_t frameIndex = 0;
 
 			std::unordered_map<uint32_t, Surface> surfaces;
@@ -596,6 +597,37 @@ void sf::Renderer::Nvrhi::EndFrame()
 	ctx->nvrhiDevice->runGarbageCollection();
 }
 
+void sf::Renderer::Nvrhi::BeginOffscreenWork()
+{
+	assert(!ctx->frameActive && !ctx->offscreenWorkActive);
+	ctx->commandList->open();
+	ctx->offscreenWorkActive = true;
+	/* Volatile buffers are written again like in a new frame */
+	ctx->frameIndex++;
+}
+
+void sf::Renderer::Nvrhi::EndOffscreenWork()
+{
+	assert(ctx->offscreenWorkActive);
+	ctx->offscreenWorkActive = false;
+	ctx->commandList->close();
+	ctx->nvrhiDevice->executeCommandList(ctx->commandList);
+	ctx->nvrhiDevice->waitForIdle();
+	ctx->nvrhiDevice->runGarbageCollection();
+}
+
+void sf::Renderer::Nvrhi::SubmitAndWait()
+{
+	assert(ctx->frameActive || ctx->offscreenWorkActive);
+	ctx->commandList->close();
+	/* During a frame this is the submission that waits for the swapchain image, EndFrame's still signals the present */
+	ctx->nvrhiDevice->executeCommandList(ctx->commandList);
+	ctx->nvrhiDevice->waitForIdle();
+	ctx->commandList->open();
+	/* Volatile buffers are written again in the reopened command list */
+	ctx->frameIndex++;
+}
+
 bool sf::Renderer::Nvrhi::IsFrameActive()
 {
 	return ctx != nullptr && ctx->frameActive;
@@ -613,7 +645,7 @@ nvrhi::IDevice* sf::Renderer::Nvrhi::GetDevice()
 
 nvrhi::ICommandList* sf::Renderer::Nvrhi::GetCommandList()
 {
-	assert(ctx->frameActive);
+	assert(ctx->frameActive || ctx->offscreenWorkActive);
 	return ctx->commandList;
 }
 

@@ -5,8 +5,17 @@
 
 namespace sf
 {
+	/* Impostor LODs are baked by the renderer the first time one is drawn, from that mesh and its materials */
+	enum class LODType
+	{
+		SourceMesh = 0,
+		CustomMesh = 1,
+		Impostor = 2
+	};
+
 	struct LODSpecItem
 	{
+		LODType type;
 		uint32_t remeshRes = 0; /* 0 for no remesh, greater than 4 for remesh */
 		float ratio;
 		float error = 1e-2f;
@@ -25,9 +34,9 @@ namespace sf
 
 	struct LOD
 	{
-		/* Source mesh is used when meshData is nullptr */
-		MeshData* meshData = nullptr;
+		LODType type;
 		float maxDistance;
+		MeshData* customMesh; /* only used for CustomMesh type */
 	};
 
 	struct LODGroup

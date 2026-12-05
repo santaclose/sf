@@ -244,6 +244,7 @@ void sf::ImGuiController::Tick(float deltaTime)
 		ImGui::Checkbox("Skeletons model space", &debugConfig.skeletonsModelSpace);
 		ImGui::Checkbox("Mesh bounding spheres", &debugConfig.meshBoundingSpheres);
 		ImGui::Checkbox("Skinned mesh bounding spheres", &debugConfig.skinnedMeshBoundingSpheres);
+		ImGui::Checkbox("Impostors", &debugConfig.impostors);
 		ImGui::DragFloat("Draw distance", &debugConfig.drawDistance, 0.5f, 0.0f, FLT_MAX);
 		ImGui::End();
 	}

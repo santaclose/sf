@@ -17,6 +17,7 @@
 #include <Material.h>
 #include <Bitmap.h>
 #include <Defaults.h>
+#include <Impostor.h>
 
 #include <Renderer/Nvrhi/NvrhiContext.h>
 #include <Renderer/Nvrhi/NvrhiShader.h>
@@ -508,11 +509,12 @@ namespace sf::Renderer
 
 	void DrawPiece(NvrhiMaterial* material, nvrhi::IBindingSet* rendererBindingSet, const MeshGpuData& meshGpuData,
 		uint32_t drawStart, uint32_t drawEnd, const std::unordered_map<std::string, UniformData>* uniformOverrides,
-		uint32_t instanceCount = 1, bool depthWrite = true, nvrhi::IBuffer* particleBuffer = nullptr)
+		uint32_t instanceCount = 1, bool depthWrite = true, nvrhi::IBuffer* particleBuffer = nullptr,
+		nvrhi::ComparisonFunc depthFunc = nvrhi::ComparisonFunc::Less)
 	{
 		nvrhi::GraphicsState state;
 		state.pipeline = material->GetPipeline(gpu->surface->framebuffer->getFramebufferInfo(), gpu->rendererLayout,
-			nvrhi::PrimitiveType::TriangleList, true, depthWrite, nvrhi::ComparisonFunc::Less, gpu->stencilMode);
+			nvrhi::PrimitiveType::TriangleList, true, depthWrite, depthFunc, gpu->stencilMode);
 		if (state.pipeline == nullptr)
 			return;
 		state.framebuffer = gpu->surface->framebuffer;
@@ -527,6 +529,99 @@ namespace sf::Renderer
 		commandList->setGraphicsState(state);
 		commandList->drawIndexed(nvrhi::DrawArguments().setVertexCount(drawEnd - drawStart).setStartIndexLocation(drawStart).setInstanceCount(instanceCount));
 	}
+
+	/* Sets the camera part of SharedGpuData and the billboard vectors for the current viewport */
+	void SetCameraMatrices(const Camera& camera, const Transform& cameraTransform, glm::mat4& outView, glm::mat4& outProjection)
+	{
+		float aspectRatio = (float) currentViewportSize.x / (float) currentViewportSize.y;
+		if (camera.perspective)
+		{
+			if (aspectRatio == aspectRatio) // only if aspectRatio is not nan, it is nan when fullscreen and not visible
+				outProjection = glm::perspective(
+					camera.fieldOfView,
+					aspectRatio,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+		}
+		else
+		{
+			if (aspectRatio >= 1.0)
+				outProjection = glm::ortho(
+					-aspectRatio / 2.0f * camera.orthographicScale,
+					aspectRatio / 2.0f * camera.orthographicScale,
+					-0.5f * camera.orthographicScale,
+					0.5f * camera.orthographicScale,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+			else
+				outProjection = glm::ortho(
+					-0.5f * camera.orthographicScale,
+					0.5f * camera.orthographicScale,
+					-1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+					1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+		}
+
+		outView = (glm::mat4)glm::conjugate(cameraTransform.rotation);
+		outView = glm::translate(outView, -cameraTransform.position);
+
+		sharedGpuData.cameraMatrix = clipSpaceDepthCorrection * outProjection * outView;
+		sharedGpuData.cameraPosition = cameraTransform.position;
+
+		cameraRight = cameraTransform.Right();
+		cameraUp = cameraTransform.Up();
+		cameraForward = cameraTransform.Forward();
+		cameraProjectionScaleY = outProjection[1][1];
+		cameraIsPerspective = camera.perspective;
+	}
+
+	/* Bake targets are surfaces, their id is the surface id */
+	std::unordered_map<uint32_t, glm::uvec2> bakeTargetSizes;
+	bool bakeOpenedOffscreenWork = false;
+
+	Nvrhi::Surface* GetBakeSurface(uint32_t bakeTargetId)
+	{
+		std::unordered_map<uint32_t, glm::uvec2>::iterator it = bakeTargetSizes.find(bakeTargetId);
+		assert(it != bakeTargetSizes.end());
+		return Nvrhi::GetSurface(bakeTargetId, it->second);
+	}
+
+	/* Impostor LODs draw a camera facing quad. Each LOD group's impostor is baked the first time one of them is drawn, from
+	the mesh being drawn so it has its materials, and the material drawing it has uniforms pointing into the entry */
+	struct ImpostorDrawData
+	{
+		Impostor impostor;
+		Material material;
+		glm::vec3 boundingSphereCenter;
+	};
+	std::unordered_map<const LODGroup*, ImpostorDrawData> impostorDrawData;
+
+	Material& GetImpostorMaterial(const Mesh& mesh)
+	{
+		std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator it = impostorDrawData.find(mesh.lodGroup);
+		if (it != impostorDrawData.end())
+			return it->second.material;
+		ImpostorDrawData& drawData = impostorDrawData[mesh.lodGroup];
+		printf("[Renderer] Baking impostor for LOD group %p\n", mesh.lodGroup);
+		drawData.impostor.Bake(mesh);
+		/* The bake framed the source mesh's bounding sphere */
+		const Sphere& boundingSphere = mesh.GetBoundingSphere();
+		drawData.boundingSphereCenter = boundingSphere.center;
+		drawData.impostor.SetUpMaterial(drawData.material, &drawData.boundingSphereCenter, boundingSphere.radius);
+		return drawData.material;
+	}
+
+	void DrawImpostor(const Mesh& mesh, const Transform& transform)
+	{
+		const MeshData& quad = Defaults::MeshDataPlane();
+		NvrhiMaterial* material = GetOrCreateMaterial(&GetImpostorMaterial(mesh), quad.vertexBufferLayout);
+		if (material == nullptr)
+			return;
+		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		DrawPiece(material, gpu->rendererBindingSet, GetOrCreateMeshGpuData(&quad), 0, quad.indexCount, nullptr);
+	}
+
 
 	void DrawDebugLines()
 	{
@@ -663,47 +758,8 @@ void sf::Renderer::BindCamera(const Camera& camera, const Transform& cameraTrans
 
 	FrustumCulling::ComputePlaneNormals(aspectRatio, camera, cameraTransform);
 
-	glm::mat4 cameraProjection, cameraView;
-	if (camera.perspective)
-	{
-		if (aspectRatio == aspectRatio) // only if aspectRatio is not nan, it is nan when fullscreen and not visible
-			cameraProjection = glm::perspective(
-				camera.fieldOfView,
-				aspectRatio,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-	}
-	else
-	{
-		if (aspectRatio >= 1.0)
-			cameraProjection = glm::ortho(
-				-aspectRatio / 2.0f * camera.orthographicScale,
-				aspectRatio / 2.0f * camera.orthographicScale,
-				-0.5f * camera.orthographicScale,
-				0.5f * camera.orthographicScale,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-		else
-			cameraProjection = glm::ortho(
-				-0.5f * camera.orthographicScale,
-				0.5f * camera.orthographicScale,
-				-1.0f / aspectRatio / 2.0f * camera.orthographicScale,
-				1.0f / aspectRatio / 2.0f * camera.orthographicScale,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-	}
-
-	cameraView = (glm::mat4)glm::conjugate(cameraTransform.rotation);
-	cameraView = glm::translate(cameraView, -cameraTransform.position);
-
-	sharedGpuData.cameraMatrix = clipSpaceDepthCorrection * cameraProjection * cameraView;
-	sharedGpuData.cameraPosition = cameraTransform.position;
-
-	cameraRight = cameraTransform.Right();
-	cameraUp = cameraTransform.Up();
-	cameraForward = cameraTransform.Forward();
-	cameraProjectionScaleY = cameraProjection[1][1];
-	cameraIsPerspective = camera.perspective;
+	glm::mat4 cameraView, cameraProjection;
+	SetCameraMatrices(camera, cameraTransform, cameraView, cameraProjection);
 
 	DrawSkybox(cameraView, cameraProjection);
 }
@@ -714,6 +770,135 @@ sf::Renderer::Stats sf::Renderer::FrameEnd()
 	Stats toReturn = stats;
 	stats = Stats();
 	return toReturn;
+}
+
+void sf::Renderer::BeginBake()
+{
+	/* During a frame the bake is recorded in the frame's command list, after what the frame uploaded so far */
+	bakeOpenedOffscreenWork = !Nvrhi::IsFrameActive();
+	if (bakeOpenedOffscreenWork)
+		Nvrhi::BeginOffscreenWork();
+	CreateFrameResources();
+}
+
+void sf::Renderer::EndBake()
+{
+	if (bakeOpenedOffscreenWork)
+		Nvrhi::EndOffscreenWork();
+	else
+		Nvrhi::SubmitAndWait();
+	bakeOpenedOffscreenWork = false;
+}
+
+uint32_t sf::Renderer::CreateBakeTarget(const glm::uvec2& size, uint32_t sampleCount)
+{
+	uint32_t bakeTargetId = Nvrhi::CreateSurface(sampleCount, true);
+	bakeTargetSizes[bakeTargetId] = size;
+	return bakeTargetId;
+}
+
+void sf::Renderer::DestroyBakeTarget(uint32_t bakeTargetId)
+{
+	Nvrhi::DestroySurface(bakeTargetId);
+	bakeTargetSizes.erase(bakeTargetId);
+}
+
+void sf::Renderer::ClearBakeTarget(uint32_t bakeTargetId, const glm::vec4& color, bool clearDepth)
+{
+	Nvrhi::Surface* surface = GetBakeSurface(bakeTargetId);
+	nvrhi::ICommandList* commandList = Nvrhi::GetCommandList();
+	commandList->clearTextureFloat(surface->color, nvrhi::AllSubresources, nvrhi::Color(color.r, color.g, color.b, color.a));
+	if (clearDepth)
+		commandList->clearDepthStencilTexture(surface->depth, nvrhi::AllSubresources, true, 1.0f, true, 0);
+}
+
+void sf::Renderer::DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewportOffset, const glm::uvec2& viewportSize,
+	const Camera& camera, const Transform& cameraTransform, const Mesh& mesh, const Transform& meshTransform,
+	const Material* materialOverride, bool matchDepth)
+{
+	const MeshData* meshData = mesh.GetSourceMeshData();
+	assert(meshData != nullptr && meshData->vertexCountPerPrimitive == 3);
+
+	/* Draws like a render target of the bake surface, the frame's state is put back after */
+	Nvrhi::Surface* previousSurface = gpu->surface;
+	nvrhi::Viewport previousViewport = gpu->viewport;
+	NvrhiStencilMode previousStencilMode = gpu->stencilMode;
+	glm::uvec2 previousViewportSize = currentViewportSize;
+	SharedGpuData previousSharedGpuData = sharedGpuData;
+	glm::vec3 previousCameraRight = cameraRight, previousCameraUp = cameraUp, previousCameraForward = cameraForward;
+	float previousCameraProjectionScaleY = cameraProjectionScaleY;
+	bool previousCameraIsPerspective = cameraIsPerspective;
+
+	gpu->surface = GetBakeSurface(bakeTargetId);
+	gpu->stencilMode = NvrhiStencilMode::None;
+	gpu->viewport = nvrhi::Viewport(
+		(float) viewportOffset.x, (float) (viewportOffset.x + viewportSize.x),
+		(float) viewportOffset.y, (float) (viewportOffset.y + viewportSize.y),
+		0.0f, 1.0f);
+	currentViewportSize = viewportSize;
+	sharedGpuData.renderTargetSize = glm::vec2((float) viewportSize.x, (float) viewportSize.y);
+	glm::mat4 cameraView, cameraProjection;
+	SetCameraMatrices(camera, cameraTransform, cameraView, cameraProjection);
+	sharedGpuData.modelMatrix = meshTransform.ComputeMatrix();
+
+	MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(meshData);
+	for (uint32_t i = 0; i < meshData->pieceCount; i++)
+	{
+		const Material* material = materialOverride != nullptr ? materialOverride : mesh.materials[i];
+		NvrhiMaterial* materialToUse = GetOrCreateMaterial(material, meshData->vertexBufferLayout);
+		if (materialToUse == nullptr)
+			continue;
+		uint32_t drawStart, drawEnd;
+		meshData->GetPieceLimits(i, drawStart, drawEnd);
+		DrawPiece(materialToUse, gpu->rendererBindingSet, meshGpuData, drawStart, drawEnd,
+			materialOverride != nullptr ? nullptr : &mesh.uniformOverrides[i], 1, !matchDepth, nullptr,
+			matchDepth ? nvrhi::ComparisonFunc::Equal : nvrhi::ComparisonFunc::Less);
+	}
+
+	gpu->surface = previousSurface;
+	gpu->viewport = previousViewport;
+	gpu->stencilMode = previousStencilMode;
+	currentViewportSize = previousViewportSize;
+	sharedGpuData = previousSharedGpuData;
+	cameraRight = previousCameraRight;
+	cameraUp = previousCameraUp;
+	cameraForward = previousCameraForward;
+	cameraProjectionScaleY = previousCameraProjectionScaleY;
+	cameraIsPerspective = previousCameraIsPerspective;
+}
+
+void sf::Renderer::ReadBakeTarget(uint32_t bakeTargetId, Bitmap& outBitmap)
+{
+	Nvrhi::Surface* surface = GetBakeSurface(bakeTargetId);
+	nvrhi::IDevice* device = Nvrhi::GetDevice();
+	nvrhi::TextureDesc stagingDesc = nvrhi::TextureDesc()
+		.setWidth(surface->size.x)
+		.setHeight(surface->size.y)
+		.setFormat(surface->color->getDesc().format)
+		.setDebugName("Bake readback");
+	nvrhi::StagingTextureHandle staging = device->createStagingTexture(stagingDesc, nvrhi::CpuAccessMode::Read);
+
+	bool frameActive = Nvrhi::IsFrameActive();
+	if (!frameActive)
+		Nvrhi::BeginOffscreenWork();
+	/* Multisampled surfaces resolve into their single sampled copy */
+	Nvrhi::ResolveSurface(bakeTargetId);
+	Nvrhi::GetCommandList()->copyTexture(staging, nvrhi::TextureSlice(), Nvrhi::GetSurfaceDisplayTexture(bakeTargetId), nvrhi::TextureSlice());
+	if (frameActive)
+		Nvrhi::SubmitAndWait();
+	else
+		Nvrhi::EndOffscreenWork();
+
+	outBitmap.Destroy();
+	outBitmap.CreateSolid(DataType::u8, 4, surface->size.x, surface->size.y);
+	size_t rowPitch = 0;
+	const uint8_t* mapped = (const uint8_t*) device->mapStagingTexture(staging, nvrhi::TextureSlice(), nvrhi::CpuAccessMode::Read, &rowPitch);
+	assert(mapped != nullptr);
+	/* The first row of the surface is the top of the image, bitmaps start from the bottom */
+	uint32_t rowSize = surface->size.x * 4;
+	for (uint32_t y = 0; y < surface->size.y; y++)
+		memcpy(outBitmap.buffer + (surface->size.y - 1 - y) * rowSize, mapped + y * rowPitch, rowSize);
+	device->unmapStagingTexture(staging);
 }
 
 void sf::Renderer::SetEnvironment(const std::string& hdrFilePath, DataType hdrDataType)
@@ -775,7 +960,14 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 		Debug::AddMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
-	assert(meshData != nullptr);
+	/* Impostor LODs have no mesh data */
+	if (meshData == nullptr)
+	{
+		if (debugConfig.impostors && withinDrawDistance)
+			Debug::AddImpostorQuad(boundingSphere, sharedGpuData.cameraPosition);
+		DrawImpostor(mesh, transform);
+		return;
+	}
 	if (meshData->vertexCount == 0)
 		return;
 	if (meshData->vertexCountPerPrimitive == 3)
@@ -820,8 +1012,8 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 		Debug::AddSkinnedMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
-	assert(meshData != nullptr);
-	if (meshData->vertexCount == 0)
+	/* Impostor LODs have no mesh data, and impostors can't show the animation */
+	if (meshData == nullptr || meshData->vertexCount == 0)
 		return;
 	assert(meshData->vertexCountPerPrimitive == 3);
 	stats.skinnedMeshTriangles += meshData->indexCount / 3;
@@ -1271,13 +1463,24 @@ void sf::Renderer::InvalidateSkeletonData(const SkeletonData& skeletonData)
 
 void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 {
+	std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator impostorIt = impostorDrawData.find(&lodGroup);
+	if (impostorIt != impostorDrawData.end())
+	{
+		InvalidateMaterial(impostorIt->second.material);
+		impostorIt->second.impostor.Destroy();
+		impostorDrawData.erase(impostorIt);
+		printf("[Renderer] Invalidated impostor for LOD group %p\n", &lodGroup);
+	}
 	uint32_t count = 0;
 	for (const LOD& lod : lodGroup.lods)
 	{
-		EraseParticleSystems(nullptr, lod.meshData);
-		if (gpu->meshes.erase(lod.meshData) == 0)
+		/* Only custom meshes belong to the group */
+		if (lod.type != LODType::CustomMesh)
 			continue;
-		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.meshData);
+		EraseParticleSystems(nullptr, lod.customMesh);
+		if (gpu->meshes.erase(lod.customMesh) == 0)
+			continue;
+		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.customMesh);
 		count++;
 	}
 	printf("[Renderer] Invalidated %u GPU meshes for LOD group %p\n", count, &lodGroup);
@@ -1329,6 +1532,9 @@ void sf::Renderer::Terminate()
 		delete gpu;
 		gpu = nullptr;
 	}
+	for (std::pair<const LODGroup* const, ImpostorDrawData>& pair : impostorDrawData)
+		pair.second.impostor.Destroy();
+	impostorDrawData.clear();
 	pendingEnvironment.Destroy();
 	Nvrhi::Terminate();
 	Nvrhi::TerminateShaderCompiler();

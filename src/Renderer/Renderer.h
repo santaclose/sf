@@ -62,6 +62,27 @@ namespace sf::Renderer {
 	// void DrawScene(Scene* scene, float deltaTime);
 	void DrawFramebuffer(const Framebuffer& framebuffer, float deltaTime);
 
+	/* Baking draws into offscreen targets, outside the frame loop like from Game::Initialize, or during a frame like the
+	impostors baked when first drawn. Clear and draw calls go between these, EndBake submits the work and waits for the GPU */
+	void BeginBake();
+	void EndBake();
+
+	/* RGBA8 color and depth. Alpha to coverage needs more than one sample to cut out anything in OpenGL,
+	ReadBakeTarget resolves the samples */
+	uint32_t CreateBakeTarget(const glm::uvec2& size, uint32_t sampleCount = 4);
+	void DestroyBakeTarget(uint32_t bakeTargetId);
+	void ClearBakeTarget(uint32_t bakeTargetId, const glm::vec4& color = glm::vec4(0.0f), bool clearDepth = true);
+	/* Draws every piece of the mesh's source MeshData into the viewport rectangle, in pixels from the target's top left.
+	There's no frustum culling or LOD selection. materialOverride replaces every piece's material, e.g. for a normal pass.
+	matchDepth only draws where the depth equals what's already there without writing it, so an override pass
+	drawn after the normal one keeps its alpha tested cutouts */
+	void DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewportOffset, const glm::uvec2& viewportSize,
+		const Camera& camera, const Transform& cameraTransform, const Mesh& mesh, const Transform& meshTransform,
+		const Material* materialOverride = nullptr, bool matchDepth = false);
+	/* Call after EndBake. Fills a u8 4 channel bitmap the size of the target, bottom row first like the rest of Bitmap.
+	During a frame it submits the frame's work recorded so far and waits for it */
+	void ReadBakeTarget(uint32_t bakeTargetId, Bitmap& outBitmap);
+
 	void InvalidateMeshData(const MeshData& meshData);
 	void InvalidateSkeletonData(const SkeletonData& skeletonData);
 	void InvalidateLODGroup(const LODGroup& lodGroup);

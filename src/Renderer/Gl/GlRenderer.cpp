@@ -16,6 +16,7 @@
 
 #include <Material.h>
 #include <Defaults.h>
+#include <Impostor.h>
 #include <Bitmap.h>
 
 #include <Renderer/Gl/GlSkybox.h>
@@ -379,6 +380,125 @@ namespace sf::Renderer
 		return newMaterial;
 	}
 
+	/* Sets the camera part of SharedGpuData and the billboard vectors for the current viewport */
+	void SetCameraMatrices(const Camera& camera, const Transform& cameraTransform, glm::mat4& outView, glm::mat4& outProjection)
+	{
+		float aspectRatio = (float) currentViewportSize.x / (float) currentViewportSize.y;
+		if (camera.perspective)
+		{
+			if (aspectRatio == aspectRatio) // only if aspectRatio is not nan, it is nan when fullscreen and not visible
+				outProjection = glm::perspective(
+					camera.fieldOfView,
+					aspectRatio,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+		}
+		else
+		{
+			if (aspectRatio >= 1.0)
+				outProjection = glm::ortho(
+					-aspectRatio / 2.0f * camera.orthographicScale,
+					aspectRatio / 2.0f * camera.orthographicScale,
+					-0.5f * camera.orthographicScale,
+					0.5f * camera.orthographicScale,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+			else
+				outProjection = glm::ortho(
+					-0.5f * camera.orthographicScale,
+					0.5f * camera.orthographicScale,
+					-1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+					1.0f / aspectRatio / 2.0f * camera.orthographicScale,
+					camera.nearClippingPlane,
+					camera.farClippingPlane);
+		}
+
+		outView = (glm::mat4)glm::conjugate(cameraTransform.rotation);
+		outView = glm::translate(outView, -cameraTransform.position);
+
+		sharedGpuData.cameraMatrix = outProjection * outView;
+		sharedGpuData.cameraPosition = cameraTransform.position;
+
+		cameraRight = cameraTransform.Right();
+		cameraUp = cameraTransform.Up();
+		cameraForward = cameraTransform.Forward();
+		cameraProjectionScaleY = outProjection[1][1];
+		cameraIsPerspective = camera.perspective;
+	}
+
+	struct BakeTarget
+	{
+		uint32_t gl_framebuffer;
+		uint32_t gl_color; // renderbuffer
+		uint32_t gl_depth; // renderbuffer
+		/* Single sampled copy the samples are resolved into to read them */
+		uint32_t gl_resolveFramebuffer;
+		uint32_t gl_resolveColor; // renderbuffer
+		glm::uvec2 size;
+	};
+	std::unordered_map<uint32_t, BakeTarget> bakeTargets;
+	uint32_t nextBakeTargetId = 0;
+
+	BakeTarget& BindBakeTarget(uint32_t bakeTargetId)
+	{
+		std::unordered_map<uint32_t, BakeTarget>::iterator it = bakeTargets.find(bakeTargetId);
+		assert(it != bakeTargets.end());
+		/* Through BindFramebufferForDraw so it knows the window framebuffer has to be bound again after */
+		Framebuffer framebuffer = { &it->second.gl_framebuffer, &it->second.size, true };
+		BindFramebufferForDraw(framebuffer);
+		return it->second;
+	}
+
+	/* Impostor LODs draw a camera facing quad. Each LOD group's impostor is baked the first time one of them is drawn, from
+	the mesh being drawn so it has its materials, and the material drawing it has uniforms pointing into the entry */
+	struct ImpostorDrawData
+	{
+		Impostor impostor;
+		Material material;
+		glm::vec3 boundingSphereCenter;
+	};
+	std::unordered_map<const LODGroup*, ImpostorDrawData> impostorDrawData;
+
+	Material& GetImpostorMaterial(const Mesh& mesh)
+	{
+		std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator it = impostorDrawData.find(mesh.lodGroup);
+		if (it != impostorDrawData.end())
+			return it->second.material;
+		ImpostorDrawData& drawData = impostorDrawData[mesh.lodGroup];
+		printf("[Renderer] Baking impostor for LOD group %p\n", mesh.lodGroup);
+		/* The bake binds its own framebuffer and viewport, the frame's are put back */
+		uint32_t frameFramebuffer = boundFramebuffer;
+		GLint frameViewport[4];
+		glGetIntegerv(GL_VIEWPORT, frameViewport);
+		drawData.impostor.Bake(mesh);
+		boundFramebuffer = frameFramebuffer;
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, frameFramebuffer);
+		glViewport(frameViewport[0], frameViewport[1], frameViewport[2], frameViewport[3]);
+		/* The bake framed the source mesh's bounding sphere */
+		const Sphere& boundingSphere = mesh.GetBoundingSphere();
+		drawData.boundingSphereCenter = boundingSphere.center;
+		drawData.impostor.SetUpMaterial(drawData.material, &drawData.boundingSphereCenter, boundingSphere.radius);
+		return drawData.material;
+	}
+
+	void DrawImpostor(const Mesh& mesh, const Transform& transform)
+	{
+		const MeshData& quad = Defaults::MeshDataPlane();
+		GlMaterial* material = GetOrCreateMaterial(&GetImpostorMaterial(mesh), quad.vertexBufferLayout);
+		if (meshGpuData.find(&quad) == meshGpuData.end())
+			CreateMeshGpuData(&quad);
+
+		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);
+		glBufferSubData(GL_UNIFORM_BUFFER, offsetof(SharedGpuData, modelMatrix), sizeof(sharedGpuData.modelMatrix), &sharedGpuData.modelMatrix);
+
+		material->Bind(rendererUniformVector);
+		glBindVertexArray(meshGpuData[&quad].gl_vao);
+		glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
+		glDrawElements(GL_TRIANGLES, quad.indexCount, GL_UNSIGNED_INT, (void*) 0);
+	}
+
+
 	void DrawDebugLines()
 	{
 		const std::vector<Debug::LineVertex>& lines = Debug::GetLines();
@@ -558,47 +678,8 @@ void sf::Renderer::BindCamera(const Camera& camera, const Transform& cameraTrans
 
 	FrustumCulling::ComputePlaneNormals(aspectRatio, camera, cameraTransform);
 
-	glm::mat4 cameraProjection, cameraView;
-	if (camera.perspective)
-	{
-		if (aspectRatio == aspectRatio) // only if aspectRatio is not nan, it is nan when fullscreen and not visible
-			cameraProjection = glm::perspective(
-				camera.fieldOfView,
-				aspectRatio,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-	}
-	else
-	{
-		if (aspectRatio >= 1.0)
-			cameraProjection = glm::ortho(
-				-aspectRatio / 2.0f * camera.orthographicScale,
-				aspectRatio / 2.0f * camera.orthographicScale,
-				-0.5f * camera.orthographicScale,
-				0.5f * camera.orthographicScale,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-		else
-			cameraProjection = glm::ortho(
-				-0.5f * camera.orthographicScale,
-				0.5f * camera.orthographicScale,
-				-1.0f / aspectRatio / 2.0f * camera.orthographicScale,
-				1.0f / aspectRatio / 2.0f * camera.orthographicScale,
-				camera.nearClippingPlane,
-				camera.farClippingPlane);
-	}
-
-	cameraView = (glm::mat4)glm::conjugate(cameraTransform.rotation);
-	cameraView = glm::translate(cameraView, -cameraTransform.position);
-
-	sharedGpuData.cameraMatrix = cameraProjection * cameraView;
-	sharedGpuData.cameraPosition = cameraTransform.position;
-
-	cameraRight = cameraTransform.Right();
-	cameraUp = cameraTransform.Up();
-	cameraForward = cameraTransform.Forward();
-	cameraProjectionScaleY = cameraProjection[1][1];
-	cameraIsPerspective = camera.perspective;
+	glm::mat4 cameraView, cameraProjection;
+	SetCameraMatrices(camera, cameraTransform, cameraView, cameraProjection);
 
 	GlSkybox::Draw(cameraView, cameraProjection);
 }
@@ -609,6 +690,139 @@ sf::Renderer::Stats sf::Renderer::FrameEnd()
 	Stats toReturn = stats;
 	stats = Stats();
 	return toReturn;
+}
+
+void sf::Renderer::BeginBake()
+{
+}
+
+void sf::Renderer::EndBake()
+{
+}
+
+uint32_t sf::Renderer::CreateBakeTarget(const glm::uvec2& size, uint32_t sampleCount)
+{
+	BakeTarget bakeTarget;
+	bakeTarget.size = size;
+
+	glCreateFramebuffers(1, &bakeTarget.gl_framebuffer);
+	glCreateRenderbuffers(1, &bakeTarget.gl_color);
+	glNamedRenderbufferStorageMultisample(bakeTarget.gl_color, sampleCount, GL_RGBA8, size.x, size.y);
+	glNamedFramebufferRenderbuffer(bakeTarget.gl_framebuffer, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, bakeTarget.gl_color);
+	glCreateRenderbuffers(1, &bakeTarget.gl_depth);
+	glNamedRenderbufferStorageMultisample(bakeTarget.gl_depth, sampleCount, GL_DEPTH24_STENCIL8, size.x, size.y);
+	glNamedFramebufferRenderbuffer(bakeTarget.gl_framebuffer, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, bakeTarget.gl_depth);
+
+	glCreateFramebuffers(1, &bakeTarget.gl_resolveFramebuffer);
+	glCreateRenderbuffers(1, &bakeTarget.gl_resolveColor);
+	glNamedRenderbufferStorage(bakeTarget.gl_resolveColor, GL_RGBA8, size.x, size.y);
+	glNamedFramebufferRenderbuffer(bakeTarget.gl_resolveFramebuffer, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, bakeTarget.gl_resolveColor);
+
+	if (glCheckNamedFramebufferStatus(bakeTarget.gl_framebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+		glCheckNamedFramebufferStatus(bakeTarget.gl_resolveFramebuffer, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+		std::cout << "[Renderer] Error creating bake target with width " << size.x << " and height " << size.y << std::endl;
+
+	uint32_t bakeTargetId = nextBakeTargetId++;
+	bakeTargets[bakeTargetId] = bakeTarget;
+	return bakeTargetId;
+}
+
+void sf::Renderer::DestroyBakeTarget(uint32_t bakeTargetId)
+{
+	std::unordered_map<uint32_t, BakeTarget>::iterator it = bakeTargets.find(bakeTargetId);
+	assert(it != bakeTargets.end());
+	if (boundFramebuffer == it->second.gl_framebuffer)
+	{
+		boundFramebuffer = 0;
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	}
+	glDeleteFramebuffers(1, &it->second.gl_framebuffer);
+	glDeleteRenderbuffers(1, &it->second.gl_color);
+	glDeleteRenderbuffers(1, &it->second.gl_depth);
+	glDeleteFramebuffers(1, &it->second.gl_resolveFramebuffer);
+	glDeleteRenderbuffers(1, &it->second.gl_resolveColor);
+	bakeTargets.erase(it);
+}
+
+void sf::Renderer::ClearBakeTarget(uint32_t bakeTargetId, const glm::vec4& color, bool clearDepth)
+{
+	BindBakeTarget(bakeTargetId);
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(color.r, color.g, color.b, color.a);
+	glDepthMask(GL_TRUE);
+	glClear(GL_COLOR_BUFFER_BIT | (clearDepth ? GL_DEPTH_BUFFER_BIT : 0));
+}
+
+void sf::Renderer::DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewportOffset, const glm::uvec2& viewportSize,
+	const Camera& camera, const Transform& cameraTransform, const Mesh& mesh, const Transform& meshTransform,
+	const Material* materialOverride, bool matchDepth)
+{
+	const MeshData* meshData = mesh.GetSourceMeshData();
+	assert(meshData != nullptr && meshData->vertexCountPerPrimitive == 3);
+	BakeTarget& bakeTarget = BindBakeTarget(bakeTargetId);
+
+	/* The frame's state is put back after */
+	glm::uvec2 previousViewportSize = currentViewportSize;
+	SharedGpuData previousSharedGpuData = sharedGpuData;
+	glm::vec3 previousCameraRight = cameraRight, previousCameraUp = cameraUp, previousCameraForward = cameraForward;
+	float previousCameraProjectionScaleY = cameraProjectionScaleY;
+	bool previousCameraIsPerspective = cameraIsPerspective;
+
+	/* glViewport measures y from the bottom */
+	glViewport(viewportOffset.x, bakeTarget.size.y - viewportOffset.y - viewportSize.y, viewportSize.x, viewportSize.y);
+	currentViewportSize = viewportSize;
+	sharedGpuData.renderTargetSize = glm::vec2((float) viewportSize.x, (float) viewportSize.y);
+	glm::mat4 cameraView, cameraProjection;
+	SetCameraMatrices(camera, cameraTransform, cameraView, cameraProjection);
+	sharedGpuData.modelMatrix = meshTransform.ComputeMatrix();
+	glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);
+	glBufferData(GL_UNIFORM_BUFFER, sizeof(SharedGpuData), &sharedGpuData, GL_DYNAMIC_DRAW);
+
+	glEnable(GL_DEPTH_TEST);
+	glDepthFunc(matchDepth ? GL_EQUAL : GL_LESS);
+	glDepthMask(matchDepth ? GL_FALSE : GL_TRUE);
+
+	if (meshGpuData.find(meshData) == meshGpuData.end()) // create mesh data if not there
+		CreateMeshGpuData(meshData);
+	for (uint32_t i = 0; i < meshData->pieceCount; i++)
+	{
+		const Material* material = materialOverride != nullptr ? materialOverride : mesh.materials[i];
+		GlMaterial* materialToUse = GetOrCreateMaterial(material, meshData->vertexBufferLayout);
+		materialToUse->Bind(rendererUniformVector, materialOverride != nullptr ? nullptr : &mesh.uniformOverrides[i]);
+
+		uint32_t drawStart, drawEnd;
+		meshData->GetPieceLimits(i, drawStart, drawEnd);
+		glBindVertexArray(meshGpuData[meshData].gl_vao);
+		glBindBufferBase(GL_UNIFORM_BUFFER, 0, sharedGpuData_gl_ubo);
+		glDrawElements(GL_TRIANGLES, drawEnd - drawStart, GL_UNSIGNED_INT, (void*)(drawStart * sizeof(uint32_t)));
+	}
+
+	glDepthFunc(GL_LESS);
+	glDepthMask(GL_TRUE);
+	currentViewportSize = previousViewportSize;
+	sharedGpuData = previousSharedGpuData;
+	cameraRight = previousCameraRight;
+	cameraUp = previousCameraUp;
+	cameraForward = previousCameraForward;
+	cameraProjectionScaleY = previousCameraProjectionScaleY;
+	cameraIsPerspective = previousCameraIsPerspective;
+	glBindBuffer(GL_UNIFORM_BUFFER, sharedGpuData_gl_ubo);
+	glBufferData(GL_UNIFORM_BUFFER, sizeof(SharedGpuData), &sharedGpuData, GL_DYNAMIC_DRAW);
+}
+
+void sf::Renderer::ReadBakeTarget(uint32_t bakeTargetId, Bitmap& outBitmap)
+{
+	std::unordered_map<uint32_t, BakeTarget>::iterator it = bakeTargets.find(bakeTargetId);
+	assert(it != bakeTargets.end());
+	outBitmap.Destroy();
+	outBitmap.CreateSolid(DataType::u8, 4, it->second.size.x, it->second.size.y);
+	glBlitNamedFramebuffer(it->second.gl_framebuffer, it->second.gl_resolveFramebuffer, 0, 0, it->second.size.x, it->second.size.y,
+		0, 0, it->second.size.x, it->second.size.y, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+	/* glReadPixels returns the bottom row first, like bitmaps */
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, it->second.gl_resolveFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT, 1);
+	glReadPixels(0, 0, it->second.size.x, it->second.size.y, GL_RGBA, GL_UNSIGNED_BYTE, outBitmap.buffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 }
 
 void sf::Renderer::SetEnvironment(const std::string& hdrFilePath, DataType hdrDataType)
@@ -658,7 +872,14 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 		Debug::AddMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
-	assert(meshData != nullptr);
+	/* Impostor LODs have no mesh data */
+	if (meshData == nullptr)
+	{
+		if (debugConfig.impostors && withinDrawDistance)
+			Debug::AddImpostorQuad(boundingSphere, sharedGpuData.cameraPosition);
+		DrawImpostor(mesh, transform);
+		return;
+	}
 	if (meshData->vertexCount == 0)
 		return;
 	if (meshData->vertexCountPerPrimitive == 3)
@@ -717,8 +938,8 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 		Debug::AddSkinnedMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
 	const MeshData* meshData  = mesh.GetMeshData(meshCamDis2);
-	assert(meshData != nullptr);
-	if (meshData->vertexCount == 0)
+	/* Impostor LODs have no mesh data, and impostors can't show the animation */
+	if (meshData == nullptr || meshData->vertexCount == 0)
 		return;
 	assert(meshData->vertexCountPerPrimitive == 3);
 	stats.skinnedMeshTriangles += meshData->indexCount / 3;
@@ -1185,18 +1406,29 @@ void sf::Renderer::InvalidateSkeletonData(const SkeletonData& skeletonData)
 
 void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 {
+	std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator impostorIt = impostorDrawData.find(&lodGroup);
+	if (impostorIt != impostorDrawData.end())
+	{
+		InvalidateMaterial(impostorIt->second.material);
+		impostorIt->second.impostor.Destroy();
+		impostorDrawData.erase(impostorIt);
+		printf("[Renderer] Invalidated impostor for LOD group %p\n", &lodGroup);
+	}
 	uint32_t count = 0;
 	for (const LOD& lod : lodGroup.lods)
 	{
-		EraseParticleSystems(nullptr, lod.meshData);
-		if (meshGpuData.find(lod.meshData) == meshGpuData.end())
+		/* Only custom meshes belong to the group */
+		if (lod.type != LODType::CustomMesh)
 			continue;
-		MeshGpuData& mgd = meshGpuData[lod.meshData];
+		EraseParticleSystems(nullptr, lod.customMesh);
+		if (meshGpuData.find(lod.customMesh) == meshGpuData.end())
+			continue;
+		MeshGpuData& mgd = meshGpuData[lod.customMesh];
 		glDeleteBuffers(1, &mgd.gl_vertexBuffer);
 		glDeleteBuffers(1, &mgd.gl_indexBuffer);
 		glDeleteVertexArrays(1, &mgd.gl_vao);
-		meshGpuData.erase(lod.meshData);
-		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.meshData);
+		meshGpuData.erase(lod.customMesh);
+		printf("[Renderer] Invalidated GPU mesh for %p\n", lod.customMesh);
 		count++;
 	}
 	printf("[Renderer] Invalidated %u GPU meshes for LOD group %p\n", count, &lodGroup);
@@ -1243,6 +1475,9 @@ void sf::Renderer::Terminate()
 		}
 	}
 	materials.clear();
+	for (std::pair<const LODGroup* const, ImpostorDrawData>& pair : impostorDrawData)
+		pair.second.impostor.Destroy();
+	impostorDrawData.clear();
 
 	if (debugLines_gl_vao != ~0U)
 	{

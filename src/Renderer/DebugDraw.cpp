@@ -8,6 +8,7 @@ namespace sf::Renderer::Debug {
 	glm::vec3 colliderColor = { 0.0f, 0.0f, 0.0f };
 	glm::vec3 meshSphereColor = { 0.0f, 1.0f, 0.0f };
 	glm::vec3 skinnedMeshSphereColor = { 0.0f, 0.8f, 0.8f };
+	glm::vec3 impostorColor = { 1.0f, 0.2f, 0.8f };
 
 	std::vector<LineVertex> lineVector;
 }
@@ -160,6 +161,20 @@ void sf::Renderer::Debug::AddSkinnedMeshBoundingSphere(const Sphere& sphere)
 	AddLine(sc.center + glm::vec3(sc.radius, 0.0f, 0.0f), sc.center - glm::vec3(sc.radius, 0.0f, 0.0f), skinnedMeshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, sc.radius, 0.0f), sc.center - glm::vec3(0.0f, sc.radius, 0.0f), skinnedMeshSphereColor);
 	AddLine(sc.center + glm::vec3(0.0f, 0.0f, sc.radius), sc.center - glm::vec3(0.0f, 0.0f, sc.radius), skinnedMeshSphereColor);
+}
+void sf::Renderer::Debug::AddImpostorQuad(const Sphere& sphere, const glm::vec3& cameraPosition)
+{
+	glm::vec3 toCamera = glm::normalize(cameraPosition - sphere.center);
+	glm::vec3 up = glm::abs(toCamera.y) > 0.999f ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+	glm::vec3 right = glm::normalize(glm::cross(up, toCamera));
+	up = glm::cross(toCamera, right);
+	glm::vec3 corners[4] = {
+		sphere.center + (-right - up) * sphere.radius,
+		sphere.center + (right - up) * sphere.radius,
+		sphere.center + (right + up) * sphere.radius,
+		sphere.center + (-right + up) * sphere.radius };
+	for (int i = 0; i < 4; i++)
+		AddLine(corners[i], corners[(i + 1) % 4], impostorColor);
 }
 
 const std::vector<sf::Renderer::Debug::LineVertex>& sf::Renderer::Debug::GetLines()

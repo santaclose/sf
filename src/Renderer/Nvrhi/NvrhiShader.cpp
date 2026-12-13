@@ -315,10 +315,11 @@ namespace sf::Renderer::Nvrhi
 			source.insert(lineEnd + 1, text);
 		}
 
-		/* The viewport is flipped to keep OpenGL clip space, which flips the sign of screen space y derivatives */
+		/* The viewport is flipped to keep OpenGL clip space, which flips the sign of screen space y derivatives.
+		Depth isn't, cameraMatrix maps it from 0 to 1 like the depth buffer, see clipSpaceDepthCorrection */
 		std::string AssembleFragmentSource(const std::string& fragSource)
 		{
-			return "#version 460\n#define dFdy(p) (-dFdy(p))\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragSource;
+			return "#version 460\n#define dFdy(p) (-dFdy(p))\n#define CLIP_DEPTH_ZERO_TO_ONE\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragSource;
 		}
 
 		bool CompileProgram(std::vector<StageSource>& stages, ShaderProgram& programOut)

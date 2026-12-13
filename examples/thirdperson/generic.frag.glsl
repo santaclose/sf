@@ -15,6 +15,13 @@ uniform vec3 aoSamplerSize;
 uniform vec3 aoSamplerModelPosition;
 uniform vec4 aoSamplerModelRotation;
 
+/* The terrain's baked AO under the fragment, pixel (i, j) of it is at terrainAoOrigin + (i, 0, -j) * terrainAoPixelSize */
+uniform bool useTerrainAo = false;
+uniform sampler2D terrainAoSampler;
+uniform vec3 terrainAoOrigin;
+uniform float terrainAoPixelSize;
+uniform float terrainAoResolution;
+
 void main()
 {
 	float raw = fVertexAo;
@@ -24,6 +31,11 @@ void main()
 		vec3 vecModelSpace = QuatRotateVector(rotUndo, fWorldPos - aoSamplerModelPosition);
 		vec3 sampleVector = (vecModelSpace - aoSamplerOrigin) / aoSamplerSize;
 		raw *= texture(aoSampler, sampleVector).r;
+	}
+	else if (useTerrainAo)
+	{
+		vec2 pixel = vec2(fWorldPos.x - terrainAoOrigin.x, terrainAoOrigin.z - fWorldPos.z) / terrainAoPixelSize;
+		raw *= texture(terrainAoSampler, (pixel + 0.5) / terrainAoResolution).r;
 	}
 
 	vec3 finalColor = useColorSampler ? texture(colorSampler, fTexCoords).rgb : color;

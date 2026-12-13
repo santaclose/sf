@@ -293,6 +293,9 @@ namespace sf
 				if (EntityIntersect::MovingSphereMesh(gimbal, camT.position - gimbalT.position, houses[i].entity, &rh))
 					camT.position = gimbalT.position + gimbalT.Forward() * rh.distance;
 			}
+			/* Hills between the character and the camera */
+			if (terrain.MovingSphereCast(EntityIntersect::GetWorldSphere(gimbal), camT.position - gimbalT.position, &rh))
+				camT.position = gimbalT.position + gimbalT.Forward() * rh.distance;
 
 			camT.LookAt(gimbalT.position, glm::vec3(0.0, 1.0, 0.0));
 			float terrainY;
@@ -485,6 +488,7 @@ namespace sf
 				Transform& buildingTransform = houses[hitMeshIndex].entity.GetComponent<Transform>();
 				SkinnedMesh& sm = shanyung.GetComponent<SkinnedMesh>();
 				sm.uniformOverrides[0]["useAoSampler"].u32 = sm.uniformOverrides[1]["useAoSampler"].u32 = 1;
+				sm.uniformOverrides[0]["useTerrainAo"].u32 = sm.uniformOverrides[1]["useTerrainAo"].u32 = 0;
 				sm.uniformOverrides[0]["aoSampler"].p = sm.uniformOverrides[1]["aoSampler"].p = &buildingAoBitmaps[houses[hitMeshIndex].type];
 				sm.uniformOverrides[0]["aoSamplerOrigin"].p = sm.uniformOverrides[1]["aoSamplerOrigin"].p = &buildingAoData[houses[hitMeshIndex].type].origin;
 				sm.uniformOverrides[0]["aoSamplerSize"].p = sm.uniformOverrides[1]["aoSamplerSize"].p = &buildingAoData[houses[hitMeshIndex].type].size;
@@ -496,6 +500,7 @@ namespace sf
 			{
 				SkinnedMesh& sm = shanyung.GetComponent<SkinnedMesh>();
 				sm.uniformOverrides[0]["useAoSampler"].u32 = sm.uniformOverrides[1]["useAoSampler"].u32 = 0;
+				sm.uniformOverrides[0]["useTerrainAo"].u32 = sm.uniformOverrides[1]["useTerrainAo"].u32 = 1;
 				return terrainDis;
 			}
 		}
@@ -524,6 +529,7 @@ namespace sf
 				Transform& buildingTransform = houses[hitMeshIndex].entity.GetComponent<Transform>();
 				SkinnedMesh& sm = fox.GetComponent<SkinnedMesh>();
 				sm.uniformOverrides[0]["useAoSampler"].u32 = 1;
+				sm.uniformOverrides[0]["useTerrainAo"].u32 = 0;
 				sm.uniformOverrides[0]["aoSampler"].p = &buildingAoBitmaps[houses[hitMeshIndex].type];
 				sm.uniformOverrides[0]["aoSamplerOrigin"].p = &buildingAoData[houses[hitMeshIndex].type].origin;
 				sm.uniformOverrides[0]["aoSamplerSize"].p = &buildingAoData[houses[hitMeshIndex].type].size;
@@ -535,6 +541,7 @@ namespace sf
 			{
 				SkinnedMesh& sm = fox.GetComponent<SkinnedMesh>();
 				sm.uniformOverrides[0]["useAoSampler"].u32 = 0;
+				sm.uniformOverrides[0]["useTerrainAo"].u32 = 1;
 				return terrainDis;
 			}
 		}
@@ -820,6 +827,12 @@ namespace sf
 		genericMaterial.uniforms["aoSamplerSize"] = { DataType::vec3f32, nullptr };
 		genericMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
 		genericMaterial.uniforms["aoSamplerModelRotation"] = { DataType::vec4f32, nullptr };
+		/* Turned on for the characters when they're not on a building, set after the terrain is created */
+		genericMaterial.uniforms["useTerrainAo"] = { DataType::b, 0 };
+		genericMaterial.uniforms["terrainAoSampler"] = { DataType::bitmap, nullptr };
+		genericMaterial.uniforms["terrainAoOrigin"] = { DataType::vec3f32, nullptr };
+		genericMaterial.uniforms["terrainAoPixelSize"] = { DataType::f32, 0 };
+		genericMaterial.uniforms["terrainAoResolution"] = { DataType::f32, 0 };
 
 		treeLeavesMaterial.vertShaderFilePath = "assets/shaders/default.vert";
 		treeLeavesMaterial.fragShaderFilePath = "examples/thirdperson/tree.frag";
@@ -861,8 +874,25 @@ namespace sf
 		Camera& cam = cameraObject.AddComponent<Camera>();
 		cameraObject.AddComponent<Transform>();
 
-		terrain.Create(scene, "../Downloads/Telegram Desktop/test.r16", 0.5566f, 152.0f, 41,
-			glm::vec3(-(float)(1025 - 1) * 0.5f * 0.5566f, 0.0f, (float)(1025 - 1) * 0.5f * 0.5566f));
+		const char* terrainHeightmapFilePath = "/mnt/hgst/game_assets/wm_terrain_1025.r16";
+		const uint32_t terrainResolution = 1025;
+		const float terrainPixelSize = 0.5566f;
+		terrain.Create(scene, terrainHeightmapFilePath, terrainPixelSize, 152.0f, 41,
+			glm::vec3(-(float)(terrainResolution - 1) * 0.5f * terrainPixelSize, 0.0f, (float)(terrainResolution - 1) * 0.5f * terrainPixelSize));
+		assert(terrain.heightmapResolution == terrainResolution);
+		genericMaterial.uniforms["terrainAoSampler"].data.p = &terrain.aoBitmap;
+		genericMaterial.uniforms["terrainAoOrigin"].data.p = &terrain.origin;
+		genericMaterial.uniforms["terrainAoPixelSize"].data.f32 = terrain.heightmapPixelSize;
+		genericMaterial.uniforms["terrainAoResolution"].data.f32 = (float) terrain.heightmapResolution;
+		/* R flat ground low, G flat ground high, B cliff, A hydraulic sediment */
+		terrain.SetLayers("/mnt/hgst/game_assets/wm_terrain_1025_splat.png", {
+			{ "/mnt/hgst/game_assets/textures/sandstone_cracks/sandstone_cracks_diff_1k_reduced_contrast.jpg", 4.0f },
+			{ "/mnt/hgst/game_assets/textures/sand/TexturesCom_DesertSand2_3x3_1K_albedo.png", 3.0f },
+			{ "/mnt/hgst/game_assets/textures/rock_04/rock_04_diff_1k.jpg", 4.0f },
+			{ "/mnt/hgst/game_assets/textures/sand/TexturesCom_DesertSand2_3x3_1K_albedo_brighter.png", 3.0f },
+		});
+
+		Renderer::SetEnvironment("/mnt/hgst/game_assets/overcast_soil_puresky_4k.hdr");
 
 		hom::Initialize(treeObjectVertexLayout);
 
@@ -948,8 +978,8 @@ namespace sf
 
 				bool areaIsAvailable = true;
 				glm::vec2 areaCenter;
-				areaCenter.x = (Random::Float() - 0.5f) * 1025.0f * 0.5f;
-				areaCenter.y = (Random::Float() - 0.5f) * 1025.0f * 0.5f;
+				areaCenter.x = (Random::Float() - 0.5f) * ((float) terrainResolution) * 0.5f;
+				areaCenter.y = (Random::Float() - 0.5f) * ((float) terrainResolution) * 0.5f;
 				const float maxDeltaY = 0.02f;
 				float areaRotation = Random::Float() * 2 * glm::pi<float>();
 				uint32_t areaSampleCount = 1000;
@@ -1067,8 +1097,8 @@ namespace sf
 				{
 					treeIsInAvailablePlace = true;
 					glm::vec2 treeCenter;
-					treeCenter.x = (Random::Float() - 0.5f) * 1025.0f * 0.5f;
-					treeCenter.y = (Random::Float() - 0.5f) * 1025.0f * 0.5f;
+					treeCenter.x = (Random::Float() - 0.5f) * ((float) terrainResolution) * 0.5f;
+					treeCenter.y = (Random::Float() - 0.5f) * ((float) terrainResolution) * 0.5f;
 					t.position = glm::vec3(treeCenter.x, 0.0f, treeCenter.y);
 					terrain.Sample(t.position, t.position.y);
 					glm::vec3 sampleX = t.position + glm::vec3(0.1f, 0.0f, 0.0f);
@@ -1112,20 +1142,24 @@ namespace sf
 		}
 
 		/* After placing everything static, its colliders occlude the terrain. Delete the file to bake it again
-		after changing the terrain or what's placed on it */
+		after changing what's placed on the terrain */
 		printf("Baking terrain ambient occlusion\n");
 		{
-			std::string terrainAoFileName = "assets/examples/terrainAo.bitmap";
+			/* One cache per heightmap, named after its file */
+			std::string heightmapName = FileUtils::RemoveExtension(FileUtils::FileNameFromPath(terrainHeightmapFilePath));
+			std::string terrainAoFileName = "assets/examples/terrainAo_" + heightmapName + ".bitmap";
 			/* Loaded into another bitmap so the terrain's white one is kept for baking if there's no file */
 			Bitmap cachedTerrainAo;
-			if (cachedTerrainAo.LoadFromFile(terrainAoFileName.c_str()))
+			if (cachedTerrainAo.LoadFromFile(terrainAoFileName.c_str()) &&
+				cachedTerrainAo.width == terrain.aoBitmap.width && cachedTerrainAo.height == terrain.aoBitmap.height)
 			{
-				assert(cachedTerrainAo.width == terrain.aoBitmap.width && cachedTerrainAo.height == terrain.aoBitmap.height);
 				terrain.aoBitmap.Destroy();
 				terrain.aoBitmap = cachedTerrainAo;
 			}
 			else
 			{
+				/* A cache baked for another size */
+				cachedTerrainAo.Destroy();
 				terrain.BakeAmbientOcclusion(scene);
 				terrain.aoBitmap.SaveToFile(terrainAoFileName.c_str());
 			}

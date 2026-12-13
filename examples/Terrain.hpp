@@ -14,12 +14,24 @@
 
 namespace sf
 {
+	/* A texture painted where its splatmap channel is, repeating every tileSize meters */
+	struct TerrainLayer
+	{
+		std::string albedoFilePath;
+		float tileSize = 4.0f;
+	};
+
 	struct Terrain
 	{
+		static constexpr uint32_t LayerCount = 4;
 		Buffer::Layout vertexBufferLayout;
 		Bitmap heightmap;
 		/* White until BakeAmbientOcclusion is called */
 		Bitmap aoBitmap;
+		/* Each channel is a layer's weight, same size and orientation as the heightmap */
+		Bitmap splatmap;
+		Bitmap layerAlbedos[LayerCount];
+		glm::vec4 layerTileSizes;
 		glm::vec3 origin;
 		Material material;
 		Entity entity;
@@ -64,6 +76,29 @@ namespace sf
 			Transform& e_t = this->entity.AddComponent<Transform>();
 			e_t.position = this->origin;
 			this->entity.AddComponent<Mesh>(&this->mesh, &this->material);
+		}
+
+		/* Call it before the terrain is first drawn, like BakeAmbientOcclusion. Layer i is drawn where the splatmap's
+		channel i (R, G, B, A) is, the terrain stays grey without it */
+		void SetLayers(const std::string& splatmapFilePath, const TerrainLayer (&layers)[LayerCount])
+		{
+			this->splatmap.CreateFromFile(splatmapFilePath, false);
+			assert(this->splatmap.width == this->heightmapResolution && this->splatmap.height == this->heightmapResolution);
+			assert(this->splatmap.channelCount == 4);
+			this->material.uniforms["useLayers"].dataType = DataType::b;
+			this->material.uniforms["useLayers"].data.u32 = 1;
+			this->material.uniforms["splatmapTexture"].dataType = DataType::bitmap;
+			this->material.uniforms["splatmapTexture"].data.p = &this->splatmap;
+			for (uint32_t i = 0; i < LayerCount; i++)
+			{
+				this->layerAlbedos[i].CreateFromFile(layers[i].albedoFilePath);
+				std::string name = "layerAlbedo" + std::to_string(i);
+				this->material.uniforms[name].dataType = DataType::bitmap;
+				this->material.uniforms[name].data.p = &this->layerAlbedos[i];
+				this->layerTileSizes[i] = layers[i].tileSize;
+			}
+			this->material.uniforms["layerTileSizes"].dataType = DataType::vec4f32;
+			this->material.uniforms["layerTileSizes"].data.p = &this->layerTileSizes;
 		}
 
 		/* Call it before the terrain is first drawn, its texture is uploaded then. Rays start rayOriginOffset above
@@ -204,6 +239,71 @@ namespace sf
 				return true;
 			}
 			return false;
+		}
+
+		/* Earliest hit of a sphere moving by disp against the heightmap's triangles, each cell split along its diagonal
+		from pixel (i, j) to (i + 1, j + 1). out->distance is measured along disp. A sphere already touching the terrain
+		where it starts isn't detected */
+		bool MovingSphereCast(const Sphere& sphere, const glm::vec3& disp, Geometry::RayHit* out) const
+		{
+			float length = glm::length(disp);
+			if (length == 0.0f)
+				return false;
+			glm::vec3 dir = disp / length;
+			int32_t resolution = (int32_t) this->heightmapResolution;
+			const uint16_t* heights = (const uint16_t*) this->heightmap.buffer;
+			auto vertexAt = [&](int32_t i, int32_t j)
+			{
+				float height = (float) heights[j * resolution + i] / 65535.0f * this->maxHeight;
+				return this->origin + glm::vec3((float) i * this->heightmapPixelSize, height, -(float) j * this->heightmapPixelSize);
+			};
+
+			/* The path is tested in pieces a few pixels long, in order. A triangle hit earlier than the end of a piece is
+			inside that piece's bounds or an earlier one's, so the first piece with such a hit has the earliest one */
+			uint32_t pieceCount = (uint32_t) glm::ceil(length / (this->heightmapPixelSize * 4.0f));
+			Geometry::RayHit closest;
+			closest.distance = INFINITY;
+			for (uint32_t piece = 0; piece < pieceCount; piece++)
+			{
+				float pieceStart = length * (float) piece / (float) pieceCount;
+				float pieceEnd = length * (float) (piece + 1) / (float) pieceCount;
+				glm::vec3 a = sphere.center + dir * pieceStart;
+				glm::vec3 b = sphere.center + dir * pieceEnd;
+				glm::vec3 boundsMin = glm::min(a, b) - sphere.radius;
+				glm::vec3 boundsMax = glm::max(a, b) + sphere.radius;
+				/* Cells touching the bounds, i grows with x and j against z */
+				int32_t iMin = glm::max((int32_t) glm::floor((boundsMin.x - this->origin.x) / this->heightmapPixelSize), 0);
+				int32_t iMax = glm::min((int32_t) glm::ceil((boundsMax.x - this->origin.x) / this->heightmapPixelSize), resolution - 1);
+				int32_t jMin = glm::max((int32_t) glm::floor((this->origin.z - boundsMax.z) / this->heightmapPixelSize), 0);
+				int32_t jMax = glm::min((int32_t) glm::ceil((this->origin.z - boundsMin.z) / this->heightmapPixelSize), resolution - 1);
+				for (int32_t j = jMin; j < jMax; j++)
+				{
+					for (int32_t i = iMin; i < iMax; i++)
+					{
+						glm::vec3 v00 = vertexAt(i, j);
+						glm::vec3 v10 = vertexAt(i + 1, j);
+						glm::vec3 v11 = vertexAt(i + 1, j + 1);
+						glm::vec3 v01 = vertexAt(i, j + 1);
+						/* A cell below or above the bounds can't be touched */
+						float cellLow = glm::min(glm::min(v00.y, v10.y), glm::min(v11.y, v01.y));
+						float cellHigh = glm::max(glm::max(v00.y, v10.y), glm::max(v11.y, v01.y));
+						if (cellHigh < boundsMin.y || cellLow > boundsMax.y)
+							continue;
+						/* Wound so their normals point up, MovingSphereTriangle ignores back faces */
+						Geometry::RayHit rh;
+						if (Geometry::MovingSphereTriangle(sphere, disp, v00, v10, v11, &rh) && rh.distance < closest.distance)
+							closest = rh;
+						if (Geometry::MovingSphereTriangle(sphere, disp, v00, v11, v01, &rh) && rh.distance < closest.distance)
+							closest = rh;
+					}
+				}
+				if (closest.distance <= pieceEnd)
+					break;
+			}
+			if (closest.distance > length)
+				return false;
+			*out = closest;
+			return true;
 		}
 
 		void Destroy(Scene& scene)

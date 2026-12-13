@@ -157,13 +157,13 @@ void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const
 				shader->SetUniform1i(name, uniformTextureIndex);
 			}
 			break;
-		case DataType::b:
 		case DataType::f32:
 			shader->SetUniform1f(name, unif.data.f32);
 			break;
 		case DataType::i32:
 			shader->SetUniform1i(name, unif.data.i32);
 			break;
+		case DataType::b:
 		case DataType::u32:
 			shader->SetUniform1u(name, unif.data.u32);
 			break;

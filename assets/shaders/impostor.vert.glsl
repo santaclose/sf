@@ -11,6 +11,9 @@ layout(location = 5) out vec3 fFrameParallax2;
 layout(location = 6) out vec4 fFrameCorners01;
 layout(location = 7) out vec3 fFrameCorner2AndSize;
 layout(location = 8) out vec3 fFrameWeights;
+/* Where the fragment is on the quad, and the bounding sphere in world space, for the depth the fragment shader writes */
+layout(location = 9) out vec3 fQuadPosition;
+layout(location = 10) flat out vec4 fSphere;
 
 layout(binding = 0) uniform SharedGpuData
 {
@@ -118,14 +121,19 @@ void main()
 	vec3 center = (modelMatrix * vec4(boundingSphereCenter, 1.0)).xyz;
 	float radius = boundingSphereRadius * scale;
 
-	/* A quad covering the bounding sphere, always facing the camera */
-	vec3 toCamera = normalize(cameraPosition - center);
+	/* A quad covering the bounding sphere, always facing the camera. It's at the front of the sphere, where it covers all
+	of it, so the depth the fragment shader writes only moves back from the quad's. Closer when the camera is near
+	so it stays in front of it */
+	float cameraDistance = length(cameraPosition - center);
+	vec3 toCamera = (cameraPosition - center) / cameraDistance;
 	vec3 billboardUp = abs(toCamera.y) > 0.999 ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
 	vec3 billboardRight = normalize(cross(billboardUp, toCamera));
 	billboardUp = cross(toCamera, billboardRight);
 	vec2 corner = VA_UV * 2.0 - 1.0;
-	vec3 worldPosition = center + (billboardRight * corner.x + billboardUp * corner.y) * radius;
+	vec3 worldPosition = center + toCamera * min(radius, cameraDistance * 0.5) + (billboardRight * corner.x + billboardUp * corner.y) * radius;
 	gl_Position = cameraMatrix * vec4(worldPosition, 1.0);
+	fQuadPosition = worldPosition;
+	fSphere = vec4(center, radius);
 
 	/* In object space so the object's rotation picks other frames */
 	mat3 worldToObject = transpose(mat3(modelMatrix)) / (scale * scale);

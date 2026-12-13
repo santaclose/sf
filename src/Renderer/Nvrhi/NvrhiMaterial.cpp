@@ -315,13 +315,13 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 			break;
 		case DataType::cubemap:
 			break; // cubemaps from the OpenGL backend are not available here, they sample black
-		case DataType::b:
 		case DataType::f32:
 			SetUniform(name, &unif.data.f32);
 			break;
 		case DataType::i32:
 			SetUniform(name, &unif.data.i32);
 			break;
+		case DataType::b:
 		case DataType::u32:
 			SetUniform(name, (const int32_t*) &unif.data.u32);
 			break;

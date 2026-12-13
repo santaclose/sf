@@ -340,29 +340,8 @@ namespace sf
 				if (other.GetComponent<Collider>().mode == CollisionMode::Mesh && EntityIntersect::RayMesh(origin, dir, other, &rh) && rh.distance < hitDistance)
 					hitDistance = rh.distance;
 			}
-			/* March in steps to the first point below the terrain, then halve the last step around it so the distance
-			doesn't snap to the step size. Points off the terrain count as above it */
-			auto belowTerrain = [&](float t) {
-				glm::vec3 p = origin + dir * t;
-				float terrainY;
-				return terrain.Sample(p, terrainY) && p.y < terrainY;
-			};
-			const float step = 0.5f;
-			for (float t = step; t < hitDistance; t += step)
-			{
-				if (!belowTerrain(t))
-					continue;
-				float above = t - step, below = t;
-				for (int i = 0; i < 10; i++)
-				{
-					float middle = (above + below) * 0.5f;
-					if (belowTerrain(middle))
-						below = middle;
-					else
-						above = middle;
-				}
-				return below;
-			}
+			if (terrain.RayCast(origin, dir, &rh, hitDistance))
+				hitDistance = rh.distance;
 			return hitDistance;
 		}
 

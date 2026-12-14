@@ -139,9 +139,9 @@ namespace sf
 
 			MeshProcessor::ComputeNormals(*modelMesh);
 
-			lodSpec.Push({ 0, 1.00f, 1e-2f, 3.0f });
-			lodSpec.Push({ 0, 0.40f, 1e-2f, 10.0f });
-			lodSpec.Push({ 0, 0.01f, 1e-2f, 56.0f });
+			lodSpec.Push({ LODType::SourceMesh, 0, 1.00f, 1e-2f, 3.0f });
+			lodSpec.Push({ LODType::CustomMesh, 0, 0.40f, 1e-2f, 10.0f });
+			lodSpec.Push({ LODType::CustomMesh, 0, 0.01f, 1e-2f, 56.0f });
 
 			lodGroup.Create(*modelMesh, lodSpec);
 
@@ -227,6 +227,8 @@ namespace sf
 			modelEntity.GetComponent<SkinnedMesh>().GetCurrentLOD(glm::distance2(worldSpaceBoundingSphere.center, cameraTransform.position));
 		if (currentLod >= lodSpec.Count())
 			sprintf(textString, "Culled\nDistance: %f", modelDistance);
+		else if (lodSpec.items[currentLod].type == LODType::Impostor)
+			sprintf(textString, "LOD: %u (impostor)\nDistance: %f", currentLod, modelDistance);
 		else
 			sprintf(textString, "LOD: %u\nDistance: %f", currentLod, modelDistance);
 
@@ -291,19 +293,40 @@ namespace sf
 			{
 				ImGui::PushID(i);
 				ImGui::Text("LOD %u\n", i);
-				needToRegenerate |= ImGui::SliderInt("Remesh res", (int*) &lodSpec.items[i].remeshRes, 0, 256);
-				needToRegenerate |= ImGui::SliderFloat("Ratio", &lodSpec.items[i].ratio, 0.001f, 1.0f);
-				needToRegenerate |= ImGui::SliderFloat("Error", &lodSpec.items[i].error, 1e-5f, 0.5f);
-				needToRegenerate |= ImGui::DragFloat("Max distance", &lodSpec.items[i].maxDistance, 0.01f);
-				uint32_t triangles = lodGroup.GetMeshDataForLOD(i)->indexCount / 3;
-				ImGui::Text("Triangle count: %u\n", triangles);
+				LODSpecItem& item = lodSpec.items[i];
+				int type = (int) item.type;
+				const char* typeNames[] = { "Source mesh", "Custom mesh", "Impostor" };
+				if (ImGui::Combo("Type", &type, typeNames, 3))
+				{
+					item.type = (LODType) type;
+					needToRegenerate = true;
+				}
+				if (item.type == LODType::CustomMesh)
+				{
+					needToRegenerate |= ImGui::SliderInt("Remesh res", (int*) &item.remeshRes, 0, 256);
+					needToRegenerate |= ImGui::SliderFloat("Ratio", &item.ratio, 0.001f, 1.0f);
+					needToRegenerate |= ImGui::SliderFloat("Error", &item.error, 1e-5f, 0.5f);
+				}
+				needToRegenerate |= ImGui::DragFloat("Max distance", &item.maxDistance, 0.01f);
+				/* Impostors have no mesh data, the renderer bakes them from the source mesh the first time they're drawn */
+				if (item.type == LODType::Impostor)
+				{
+					if (modelSkeleton != nullptr)
+						ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "Skinned meshes don't draw impostors");
+					else
+						ImGui::Text("Camera facing quad\n");
+				}
+				else
+					ImGui::Text("Triangle count: %u\n", lodGroup.GetMeshDataForLOD(i)->indexCount / 3);
 				ImGui::Separator();
 				ImGui::PopID();
 			}
 			if (ImGui::Button("Add"))
 			{
 				needToRegenerate = true;
-				lodSpec.Push({ 0, lodSpec.items.back().ratio, 1e-2f, lodSpec.items.back().maxDistance * 2.0f });
+				LODSpecItem item = lodSpec.items.back();
+				item.maxDistance *= 2.0f;
+				lodSpec.Push(item);
 			}
 			if (ImGui::Button("Save with model"))
 			{

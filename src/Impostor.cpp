@@ -11,19 +11,23 @@ namespace sf
 {
 	namespace
 	{
-		/* Gives each texel the albedo doesn't cover the depth of the closest covered texel in its frame, spreading one
-		texel at a time, so impostor.frag's parallax doesn't jump where the silhouette ends */
-		void FillEmptyDepth(const Bitmap& albedoAtlas, Bitmap& normalDepthAtlas, uint32_t frameSize, float alphaCutoff)
+		/* Gives each texel the albedo doesn't fully cover the depth of the closest fully covered texel in its frame,
+		spreading one texel at a time, so impostor.frag's parallax doesn't jump where the silhouette ends.
+		Partly covered texels are refilled too: the bake's multisampling averages their depth with the cleared 1, so
+		along an aliased edge it alternates between the surface's and much further back, and the spreading copies that
+		outwards as stripes the parallax then shifts the object into */
+		void FillEmptyDepth(const Bitmap& albedoAtlas, Bitmap& normalDepthAtlas, uint32_t frameSize)
 		{
 			uint32_t width = albedoAtlas.width;
 			uint32_t height = albedoAtlas.height;
 			std::vector<uint8_t> filled(width * height, 0);
 			std::vector<uint32_t> queue;
 			queue.reserve(width * height);
-			uint8_t cutoff = (uint8_t) (alphaCutoff * 255.0f + 0.5f);
+			/* Every sample covered, with some room for rounding in the resolve */
+			const uint8_t fullCoverage = 254;
 			for (uint32_t i = 0; i < width * height; i++)
 			{
-				if (albedoAtlas.buffer[i * 4 + 3] < cutoff)
+				if (albedoAtlas.buffer[i * 4 + 3] < fullCoverage)
 					continue;
 				filled[i] = 1;
 				queue.push_back(i);
@@ -109,7 +113,7 @@ void sf::Impostor::Bake(const Mesh& mesh)
 	drawFrames(&normalDepthMaterial, true);
 	Renderer::EndBake();
 	Renderer::ReadBakeTarget(bakeTarget, normalDepthAtlas);
-	FillEmptyDepth(albedoAtlas, normalDepthAtlas, frameSize, alphaCutoff);
+	FillEmptyDepth(albedoAtlas, normalDepthAtlas, frameSize);
 
 	Renderer::DestroyBakeTarget(bakeTarget);
 }

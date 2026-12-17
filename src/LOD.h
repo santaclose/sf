@@ -10,7 +10,8 @@ namespace sf
 	{
 		SourceMesh = 0,
 		CustomMesh = 1,
-		Impostor = 2
+		Impostor = 2,
+		Culled = 3 /* only appended by LODGroup::Create, not valid in a LODSpec */
 	};
 
 	struct LODSpecItem
@@ -50,7 +51,18 @@ namespace sf
 			return lods.size();
 		}
 
-		const MeshData* GetMeshDataForLOD(uint32_t lod) const;
+		inline uint32_t SelectLOD(float camDistance2) const
+		{
+			for (uint32_t i = 0; i < lods.size(); i++)
+			{
+				if (camDistance2 < lods[i].maxDistance * lods[i].maxDistance)
+					return i;
+			}
+			return lods.size() - 1;
+		}
+
+		/* Only for LODs drawn from mesh data, check the type first */
+		const MeshData& GetMeshDataForLOD(uint32_t lod) const;
 		void Create(const MeshData& meshData, const LODSpec& lodSpec);
 		void Destroy();
 	};

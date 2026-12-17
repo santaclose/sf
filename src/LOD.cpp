@@ -65,19 +65,14 @@ bool sf::LODSpec::LoadFromFile(const char* targetFile)
 	return true;
 }
 
-const sf::MeshData* sf::LODGroup::GetMeshDataForLOD(uint32_t lod) const
+const sf::MeshData& sf::LODGroup::GetMeshDataForLOD(uint32_t lod) const
 {
 	assert(lod < lods.size());
-	switch (lods[lod].type)
-	{
-	case LODType::SourceMesh:
-		return sourceMesh;
-	case LODType::CustomMesh:
-		return lods[lod].customMesh;
-	default:
-		/* Impostors aren't drawn from mesh data */
-		return nullptr;
-	}
+	/* Impostors and culled LODs aren't drawn from mesh data */
+	assert(lods[lod].type == LODType::SourceMesh || lods[lod].type == LODType::CustomMesh);
+	if (lods[lod].type == LODType::SourceMesh)
+		return *sourceMesh;
+	return *lods[lod].customMesh;
 }
 
 void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
@@ -90,10 +85,11 @@ void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
 	uint32_t lodCount = lodSpec.items.size();
 	assert(lodCount > 0);
 
-	/* +1 for culling, an empty custom mesh. new will initialize the data to 0s */
-	lodMeshes = new MeshData[lodCount + 1];
+	/* new will initialize the data to 0s */
+	lodMeshes = new MeshData[lodCount];
+	/* +1 for culling beyond the last max distance */
 	lods.resize(lodCount + 1);
-	lods[lodCount] = { LODType::CustomMesh, 0.0f, &lodMeshes[lodCount] };
+	lods[lodCount] = { LODType::Culled, 0.0f, nullptr };
 
 	for (uint32_t i = 0; i < lodCount; i++)
 	{
@@ -137,11 +133,12 @@ void sf::LODGroup::Create(const MeshData& meshData, const LODSpec& lodSpec)
 #ifdef SF_DEBUG
 	for (uint32_t i = 0; i < lodCount + 1; i++)
 	{
-		const MeshData* lodMeshData = GetMeshDataForLOD(i);
-		if (lodMeshData == nullptr)
+		if (lods[i].type == LODType::Impostor)
 			printf("[LOD] LOD %u: impostor, %f max distance\n", i, lods[i].maxDistance);
+		else if (lods[i].type == LODType::Culled)
+			printf("[LOD] LOD %u: culled\n", i);
 		else
-			printf("[LOD] LOD %u: %u primitives, %f max distance\n", i, lodMeshData->indexCount / 3, lods[i].maxDistance);
+			printf("[LOD] LOD %u: %u primitives, %f max distance\n", i, GetMeshDataForLOD(i).indexCount / 3, lods[i].maxDistance);
 	}
 #endif
 }

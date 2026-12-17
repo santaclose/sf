@@ -317,7 +317,7 @@ namespace sf
 						ImGui::Text("Camera facing quad\n");
 				}
 				else
-					ImGui::Text("Triangle count: %u\n", lodGroup.GetMeshDataForLOD(i)->indexCount / 3);
+					ImGui::Text("Triangle count: %u\n", lodGroup.GetMeshDataForLOD(i).indexCount / 3);
 				ImGui::Separator();
 				ImGui::PopID();
 			}

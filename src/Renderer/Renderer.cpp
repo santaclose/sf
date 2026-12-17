@@ -381,15 +381,20 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 	if (debugConfig.meshBoundingSpheres && withinDrawDistance)
 		Debug::AddMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
-	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
-	/* Impostor LODs have no mesh data */
-	if (meshData == nullptr)
+	uint32_t lod = mesh.GetCurrentLOD(meshCamDis2);
+	switch (mesh.GetLODType(lod))
 	{
+	case LODType::Culled:
+		return;
+	case LODType::Impostor:
 		if (debugConfig.impostors && withinDrawDistance)
 			Debug::AddImpostorQuad(boundingSphere, sharedGpuData.cameraPosition);
 		DrawImpostor(mesh, transform);
 		return;
+	default:
+		break;
 	}
+	const MeshData* meshData = &mesh.GetMeshDataForLOD(lod);
 	if (meshData->vertexCount == 0)
 		return;
 	if (meshData->vertexCountPerPrimitive == 3)
@@ -431,9 +436,13 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	if (debugConfig.skinnedMeshBoundingSpheres && withinDrawDistance)
 		Debug::AddSkinnedMeshBoundingSphere(boundingSphere);
 	float meshCamDis2 = glm::distance2(boundingSphere.center, sharedGpuData.cameraPosition);
-	const MeshData* meshData = mesh.GetMeshData(meshCamDis2);
-	/* Impostor LODs have no mesh data, and impostors can't show the animation */
-	if (meshData == nullptr || meshData->vertexCount == 0)
+	uint32_t lod = mesh.GetCurrentLOD(meshCamDis2);
+	/* Impostors can't show the animation */
+	LODType lodType = mesh.GetLODType(lod);
+	if (lodType == LODType::Culled || lodType == LODType::Impostor)
+		return;
+	const MeshData* meshData = &mesh.GetMeshDataForLOD(lod);
+	if (meshData->vertexCount == 0)
 		return;
 	assert(meshData->vertexCountPerPrimitive == 3);
 	stats.skinnedMeshTriangles += meshData->indexCount / 3;

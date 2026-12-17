@@ -1068,7 +1068,7 @@ namespace sf
 				m.materials[1] = &treeLeavesMaterial;
 				Collider& treeCollider = trees.back().AddComponent<Collider>();
 				treeCollider.mode = CollisionMode::MeshBoundingSphere;
-				treeCollider.data.meshData = treeLodGroup->GetMeshDataForLOD(0);
+				treeCollider.data.meshData = &treeLodGroup->GetMeshDataForLOD(0);
 				Transform& t = trees.back().AddComponent<Transform>();
 
 				bool treeIsInAvailablePlace;

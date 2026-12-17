@@ -64,30 +64,26 @@ namespace sf {
 			return boundingSphere;
 		}
 
-		inline const MeshData* GetMeshData(float camDistance2) const
-		{
-			if (!usesLodGroup)
-				return (const MeshData*) lodGroup;
-
-			for (uint32_t i = 0; i < lodGroup->GetLODCount(); i++)
-			{
-				const LOD& lod = lodGroup->lods[i];
-				if (camDistance2 < lod.maxDistance * lod.maxDistance)
-					return lodGroup->GetMeshDataForLOD(i);
-			}
-			return lodGroup->GetMeshDataForLOD(lodGroup->GetLODCount() - 1);
-		}
-
+		/* Meshes without a LOD group have a single source mesh LOD */
 		inline uint32_t GetCurrentLOD(float camDistance2) const
 		{
-			assert(usesLodGroup);
-			for (uint32_t i = 0; i < lodGroup->GetLODCount(); i++)
-			{
-				const LOD& lod = lodGroup->lods[i];
-				if (camDistance2 < lod.maxDistance * lod.maxDistance)
-					return i;
-			}
-			return lodGroup->GetLODCount() - 1;
+			if (!usesLodGroup)
+				return 0;
+			return lodGroup->SelectLOD(camDistance2);
+		}
+
+		inline LODType GetLODType(uint32_t lod) const
+		{
+			if (!usesLodGroup)
+				return LODType::SourceMesh;
+			return lodGroup->lods[lod].type;
+		}
+
+		inline const MeshData& GetMeshDataForLOD(uint32_t lod) const
+		{
+			if (!usesLodGroup)
+				return *(const MeshData*) lodGroup;
+			return lodGroup->GetMeshDataForLOD(lod);
 		}
 	};
 

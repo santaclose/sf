@@ -1,31 +1,13 @@
-#include <assets/shaders/quaternion.h>
-
 layout(location = 0) out mat3 fTBN;
 layout(location = 3) out vec3 fWorldPos;
 layout(location = 4) out vec2 fTexCoords;
 layout(location = 5) out float fVertexAo;
 
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 layout (binding = 1) buffer SkinningTransformsBuffer
 {
 	vec4 skinningTransforms[];
-};
-
-struct Transform
-{
-	vec3 position;
-	vec4 rotation;
-	float scale;
 };
 
 Transform ReadSkinningTransform(uint boneIndex)
@@ -76,11 +58,13 @@ void main()
 	}
 #endif
 
+	Transform model = GetModelTransform();
 #if HAS_VA_Normal
-	vec3 N = normalize(vec3(modelMatrix * vec4(QuatRotateVector(rotation, VA_Normal), 0.0)));
+	vec4 worldRotation = QuatMultiply(model.rotation, rotation);
+	vec3 N = normalize(QuatRotateVector(worldRotation, VA_Normal));
 #if HAS_VA_Tangent
-	vec3 T = normalize(vec3(modelMatrix * vec4(QuatRotateVector(rotation, VA_Tangent), 0.0)));
-	vec3 B = normalize(vec3(modelMatrix * vec4(QuatRotateVector(rotation, cross(VA_Normal, VA_Tangent)), 0.0)));
+	vec3 T = normalize(QuatRotateVector(worldRotation, VA_Tangent));
+	vec3 B = normalize(QuatRotateVector(worldRotation, cross(VA_Normal, VA_Tangent)));
 #else
 	vec3 helper = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
 	vec3 T = normalize(cross(helper, N));
@@ -89,6 +73,6 @@ void main()
 	fTBN = mat3(T, B, N);
 #endif
 
-	fWorldPos = (modelMatrix * vec4(position, 1.0)).rgb;
-	gl_Position = cameraMatrix * modelMatrix * vec4(position, 1.0);
+	fWorldPos = TransformPoint(model, position);
+	gl_Position = GetCameraMatrix() * vec4(fWorldPos, 1.0);
 }

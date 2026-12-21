@@ -15,14 +15,15 @@
  */
 namespace sf::Renderer
 {
-	/* Same layout as the SharedGpuData uniform block in the shaders */
+	/* Same layout as the SharedGpuData uniform block in assets/shaders/shared.h */
 	struct SharedGpuData
 	{
-		glm::mat4 modelMatrix;
+		Transform modelTransform;
 		glm::mat4 cameraMatrix;
 		glm::vec3 cameraPosition;
 		glm::vec2 renderTargetSize;
 	};
+	static_assert(sizeof(Transform) == 8 * sizeof(float), "The shaders read the model transform as position, rotation xyzw and scale");
 	/* Backends upload it before drawing when it changed */
 	const SharedGpuData& GetSharedGpuData();
 
@@ -42,7 +43,7 @@ namespace sf::Renderer
 		SkipMasked // only draws where the stencil is 0
 	};
 
-	/* One indexed draw of a MeshData index range with a material, model matrix from SharedGpuData */
+	/* One indexed draw of a MeshData index range with a material, model transform from SharedGpuData */
 	struct PieceDraw
 	{
 		const Material* material = nullptr;

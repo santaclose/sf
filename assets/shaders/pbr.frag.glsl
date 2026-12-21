@@ -3,22 +3,11 @@ layout(location = 3) in vec3 fWorldPos;
 layout(location = 4) in vec2 fTexCoords;
 layout(location = 5) in float fVertexAo;
 
-#include <assets/shaders/shared.h>
-
 #define MAX_DIR_LIGHTS 10
 #define MAX_POINT_LIGHTS 10
 #define PI 3.14159265359
 
-layout (binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 uniform bool useVertexAo = false;
 
@@ -135,7 +124,7 @@ void main()
 	N = 2.0 * normalPixel - 1.0;
 	N = normalize(fTBN * N);
 
-	V = normalize(CAMERA_POSITION_VEC - fWorldPos);
+	V = normalize(GetCameraPosition() - fWorldPos);
 	R = reflect(-V, N);
 
 	F0 = vec3(0.04);

@@ -219,7 +219,7 @@ namespace sf::Renderer
 		draw.material = &GetImpostorMaterial(mesh);
 		draw.meshData = &quad;
 		draw.drawEnd = quad.indexCount;
-		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		sharedGpuData.modelTransform = transform;
 		Backend::DrawPiece(draw);
 	}
 
@@ -334,7 +334,7 @@ void sf::Renderer::DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewpor
 	sharedGpuData.renderTargetSize = GetViewportSize();
 	glm::mat4 cameraView, cameraProjection;
 	SetCameraMatrices(camera, cameraTransform, cameraView, cameraProjection);
-	sharedGpuData.modelMatrix = meshTransform.ComputeMatrix();
+	sharedGpuData.modelTransform = meshTransform;
 
 	for (uint32_t i = 0; i < meshData->pieceCount; i++)
 	{
@@ -361,7 +361,7 @@ void sf::Renderer::DrawMeshShading(const Mesh& mesh, const Transform& transform)
 {
 	assert(mesh.materials.size() == 1);
 	assert(mesh.materials[0]->UsesMeshShader());
-	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+	sharedGpuData.modelTransform = transform;
 	Backend::DrawMeshShading(mesh.materials[0]);
 }
 
@@ -407,7 +407,7 @@ void sf::Renderer::DrawMesh(const Mesh& mesh, const Transform& transform)
 	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneIndices) == nullptr);
 	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) == nullptr);
 
-	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+	sharedGpuData.modelTransform = transform;
 	for (uint32_t i = 0; i < meshData->pieceCount; i++)
 	{
 		if (mesh.materials[i]->UsesTessellation())
@@ -450,7 +450,7 @@ void sf::Renderer::DrawSkinnedMesh(const SkinnedMesh& mesh, const Transform& tra
 	assert(meshData->vertexBufferLayout.GetComponentInfo(Buffer::Component::BoneWeights) != nullptr);
 
 	Backend::UpdateSkinningBuffer(mesh.skeletonData);
-	sharedGpuData.modelMatrix = transform.ComputeMatrix();
+	sharedGpuData.modelTransform = transform;
 	for (uint32_t i = 0; i < meshData->pieceCount; i++)
 	{
 		PieceDraw draw;
@@ -480,7 +480,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 
 	if (!particleSystem.IsDynamic())
 	{
-		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		sharedGpuData.modelTransform = transform;
 		Backend::DrawPiece(draw);
 		return;
 	}
@@ -550,7 +550,7 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 
 	if (data.particlesToWaitFor != 0)
 	{
-		sharedGpuData.modelMatrix = transform.ComputeMatrix();
+		sharedGpuData.modelTransform = transform;
 		draw.particleSystemId = particleSystem.id;
 		draw.particleCycleTime = data.cycleCurrentTime;
 		draw.particleLifetime = cycleTotalTime;

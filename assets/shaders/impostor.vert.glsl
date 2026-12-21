@@ -15,16 +15,7 @@ layout(location = 8) out vec3 fFrameWeights;
 layout(location = 9) out vec3 fQuadPosition;
 layout(location = 10) flat out vec4 fSphere;
 
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 /* Same as the Impostor that baked the atlas */
 uniform float framesPerSide;
@@ -116,10 +107,10 @@ vec3 FrameParallax(vec2 frame, vec3 cameraLocal, vec3 quadLocal)
 
 void main()
 {
-	vec3 cameraPosition = vec3(cameraPositionX, cameraPositionY, cameraPositionZ);
-	float scale = length(modelMatrix[0].xyz);
-	vec3 center = (modelMatrix * vec4(boundingSphereCenter, 1.0)).xyz;
-	float radius = boundingSphereRadius * scale;
+	vec3 cameraPosition = GetCameraPosition();
+	Transform model = GetModelTransform();
+	vec3 center = TransformPoint(model, boundingSphereCenter);
+	float radius = boundingSphereRadius * model.scale;
 
 	/* A quad covering the bounding sphere, always facing the camera. It's at the front of the sphere, where it covers all
 	of it, so the depth the fragment shader writes only moves back from the quad's. Closer when the camera is near
@@ -131,12 +122,12 @@ void main()
 	billboardUp = cross(toCamera, billboardRight);
 	vec2 corner = VA_UV * 2.0 - 1.0;
 	vec3 worldPosition = center + toCamera * min(radius, cameraDistance * 0.5) + (billboardRight * corner.x + billboardUp * corner.y) * radius;
-	gl_Position = cameraMatrix * vec4(worldPosition, 1.0);
+	gl_Position = GetCameraMatrix() * vec4(worldPosition, 1.0);
 	fQuadPosition = worldPosition;
 	fSphere = vec4(center, radius);
 
 	/* In object space so the object's rotation picks other frames */
-	mat3 worldToObject = transpose(mat3(modelMatrix)) / (scale * scale);
+	mat3 worldToObject = transpose(QuatToMat3(model.rotation)) / model.scale;
 	vec3 toCameraObject = normalize(worldToObject * toCamera);
 	if (hemisphere && toCameraObject.y < 0.0)
 		toCameraObject = normalize(vec3(toCameraObject.x, 0.0, toCameraObject.z));

@@ -14,16 +14,7 @@ layout(location = 10) flat in vec4 fSphere;
 /* Only ever behind the quad, so fragments hidden behind closer geometry can still be rejected early */
 layout(depth_greater) out float gl_FragDepth;
 
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 uniform sampler2D albedoAtlas;
 /* Depth in a, 0.5 on the frame's plane through the bounding sphere's center, 0 and 1 at the front and back of the sphere */
@@ -66,7 +57,7 @@ void main()
 
 	/* The surface is on the view ray, height above the plane through the sphere's center facing the camera, so impostors
 	that overlap are sorted by their surfaces rather than their quads. The frames face about the same way as that plane */
-	vec3 cameraPosition = vec3(cameraPositionX, cameraPositionY, cameraPositionZ);
+	vec3 cameraPosition = GetCameraPosition();
 	vec3 toCamera = cameraPosition - fSphere.xyz;
 	float cameraDistance = length(toCamera);
 	vec3 ray = normalize(fQuadPosition - cameraPosition);
@@ -74,7 +65,7 @@ void main()
 	float rayDistance = (cameraDistance - height) / max(-dot(ray, toCamera / cameraDistance), 1e-4);
 	/* Never in front of the quad, see depth_greater */
 	rayDistance = max(rayDistance, length(fQuadPosition - cameraPosition));
-	vec4 clipPosition = cameraMatrix * vec4(cameraPosition + ray * rayDistance, 1.0);
+	vec4 clipPosition = GetCameraMatrix() * vec4(cameraPosition + ray * rayDistance, 1.0);
 	float ndcDepth = clipPosition.z / clipPosition.w;
 #ifdef CLIP_DEPTH_ZERO_TO_ONE
 	gl_FragDepth = ndcDepth;

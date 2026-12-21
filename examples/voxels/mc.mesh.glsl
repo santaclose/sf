@@ -4,7 +4,6 @@ layout(max_vertices = 15 * WORK_GROUP_SIZE, max_primitives = 5 * WORK_GROUP_SIZE
 layout(triangles) out;
 
 #include <assets/shaders/marching_cubes.h>
-
 uniform float threshold = 0.5;
 uniform float voxelSize;
 uniform uvec3 voxelCountPerAxis;
@@ -18,16 +17,7 @@ vec3 interpolateVerts(vec3 posA, vec3 posB, float a, float b)
 	return posA + t * (posB - posA);
 }
 
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float windowSizeX;
-	float windowSizeY;
-};
+#include <assets/shaders/shared.h>
 
 uint sampleSvo(uvec3 localCoords)
 {
@@ -98,6 +88,7 @@ void main()
 	if (cubeCorners[6] < threshold) cubeIndex |= 64;
 	if (cubeCorners[7] < threshold) cubeIndex |= 128;
 
+	Transform model = GetModelTransform();
 	uint vertexBase = 15 * lid;
 
 	uint i = 0;
@@ -110,9 +101,9 @@ void main()
 		uint a2 = MC_CORNER_A_FROM_EDGE[MC_AccessTriangulation(cubeIndex, i * 3 + 2)];
 		uint b2 = MC_CORNER_B_FROM_EDGE[MC_AccessTriangulation(cubeIndex, i * 3 + 2)];
 
-		gl_MeshVerticesNV[vertexBase + i * 3 + 2].gl_Position = cameraMatrix * modelMatrix * vec4(interpolateVerts(cubeVertexPos[a0], cubeVertexPos[b0], cubeCorners[a0], cubeCorners[b0]) + offset, 1.0);
-		gl_MeshVerticesNV[vertexBase + i * 3 + 1].gl_Position = cameraMatrix * modelMatrix * vec4(interpolateVerts(cubeVertexPos[a1], cubeVertexPos[b1], cubeCorners[a1], cubeCorners[b1]) + offset, 1.0);
-		gl_MeshVerticesNV[vertexBase + i * 3 + 0].gl_Position = cameraMatrix * modelMatrix * vec4(interpolateVerts(cubeVertexPos[a2], cubeVertexPos[b2], cubeCorners[a2], cubeCorners[b2]) + offset, 1.0);
+		gl_MeshVerticesNV[vertexBase + i * 3 + 2].gl_Position = GetCameraMatrix() * vec4(TransformPoint(model, interpolateVerts(cubeVertexPos[a0], cubeVertexPos[b0], cubeCorners[a0], cubeCorners[b0]) + offset), 1.0);
+		gl_MeshVerticesNV[vertexBase + i * 3 + 1].gl_Position = GetCameraMatrix() * vec4(TransformPoint(model, interpolateVerts(cubeVertexPos[a1], cubeVertexPos[b1], cubeCorners[a1], cubeCorners[b1]) + offset), 1.0);
+		gl_MeshVerticesNV[vertexBase + i * 3 + 0].gl_Position = GetCameraMatrix() * vec4(TransformPoint(model, interpolateVerts(cubeVertexPos[a2], cubeVertexPos[b2], cubeCorners[a2], cubeCorners[b2]) + offset), 1.0);
 		gl_PrimitiveIndicesNV[vertexBase + i * 3 + 0] = vertexBase + i * 3 + 0;
 		gl_PrimitiveIndicesNV[vertexBase + i * 3 + 1] = vertexBase + i * 3 + 1;
 		gl_PrimitiveIndicesNV[vertexBase + i * 3 + 2] = vertexBase + i * 3 + 2;

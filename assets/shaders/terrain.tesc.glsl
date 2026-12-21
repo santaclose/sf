@@ -8,16 +8,7 @@ out TCS_OUT {
 	vec2 uv;
 } tcs_out[];
 
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 uniform float maxResDistance = 70.0;
 uniform float minResDistance = 100.0;
@@ -26,7 +17,7 @@ uniform float maxRes = 64.0;
 
 float computeTessLevel(vec3 edgeCenter)
 {
-	float d = length(vec3(cameraPositionX, 0.0, cameraPositionZ) - vec3(edgeCenter.x, 0.0, edgeCenter.z));
+	float d = length(GetCameraPosition().xz - edgeCenter.xz);
 	d = clamp(d, maxResDistance, minResDistance);
 	float alpha = (d - maxResDistance) / (minResDistance - maxResDistance);
 	alpha = 1.0 - alpha;

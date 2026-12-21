@@ -1,13 +1,4 @@
-layout(binding = 0) uniform SharedGpuData
-{
-	mat4 modelMatrix;
-	mat4 cameraMatrix;
-	float cameraPositionX;
-	float cameraPositionY;
-	float cameraPositionZ;
-	float renderTargetSizeX;
-	float renderTargetSizeY;
-};
+#include <assets/shaders/shared.h>
 
 uniform sampler2D heightmapTexture;
 uniform float maxHeight;
@@ -59,5 +50,5 @@ void main()
 	te_out.worldPos = worldPos;
 	te_out.uv = uv;
 
-	gl_Position = cameraMatrix * vec4(worldPos, 1.0);
+	gl_Position = GetCameraMatrix() * vec4(worldPos, 1.0);
 }

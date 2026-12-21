@@ -1,10 +1,6 @@
+#ifndef QUATERNION_H
+#define QUATERNION_H
 #define QUATERNION_IDENTITY vec4(0, 0, 0, 1)
-#ifndef PI
-#define PI 3.14159265358979323846264
-#endif
-#ifndef DTOR
-#define DTOR (PI/180.0)
-#endif
 
 vec3 QuatRotateVector(vec4 q, vec3 v)
 {
@@ -151,3 +147,4 @@ vec4 QuatSlerp(vec4 q1, vec4 q2, float t)
 		return (sin((1.0 - t) * angle) * q1 + sin(t * angle) * temp) / sin(angle);
 	}
 }
+#endif

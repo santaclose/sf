@@ -51,6 +51,7 @@
 #define CHARACTER_PUSH_ITERATIONS 8
 #define CHARACTER_MAX_STEP 0.15f
 #define SHANYUNG_FALL_SPEED 1.5f // vertical speed after which the fall animation plays, so small drops don't trigger it
+#define SHANYUNG_SLOPE_RANGE 45.0f // ground angle in degrees at the edge of the blend space, steeper is clamped to it
 
 #define MAX_SHOT_DISTANCE 150.0f
 #define FIRE_INTERVAL 0.11f
@@ -1151,7 +1152,7 @@ namespace sf
 
 			shanyungSkeleton = new SkeletonData();
 			shanyungMesh = new MeshData();
-			int gltfid = GltfImporter::Load("/home/san/Downloads/shanyung/shanyungAnimF.glb");
+			int gltfid = GltfImporter::Load("/home/san/claude/shanyungAnimF.glb");
 			GltfImporter::GenerateSkinnedMeshData(gltfid, characterVertexLayout, *shanyungMesh, *shanyungSkeleton);
 			shanyungSkeletonTemplate = *shanyungSkeleton;
 			{
@@ -1179,17 +1180,20 @@ namespace sf
 			e_cc.centerB = glm::vec3(0.0f, 1.2f, 0.0f);
 			shanyungCapsuleSeparation = e_cc.centerA.y - e_cc.radius;
 
-			shanyungSpeedPerAnimation = { 0.0f, 1.6f, 6.0f, 0.55f, 1.1f, 0.35f, 0.85f };
+			/* Horizontal speeds measured from how fast the planted feet slide back, so they don't slip.
+			The slope clips are stairs, made symmetric and retimed to a constant speed in this glb.
+			Y is the average ground angle of their stairs, measured from where consecutive footprints land, over SHANYUNG_SLOPE_RANGE */
+			shanyungSpeedPerAnimation = { 0.0f, 1.58f, 5.43f, 0.36f, 0.94f, 0.34f, 0.68f };
 			shanyungWeights.resize(shanyungSpeedPerAnimation.size());
 			shanyungBlendSpace = shanyungSkeleton->AddNodeBlendSpace2D(
 				{
 					{ "idleShort", 1.0f, { 0.0f, 0.0f } },
 					{ "walk", 1.0f, { 0.5f, 0.0f } },
 					{ "run", 1.0f, { 1.0f, 0.0f } },
-					{ "walkUp", 1.0f, { 0.5f, 1.0f } },
-					{ "runUp", 1.0f, { 1.0f, 1.0f } },
-					{ "walkDown", 1.0f, { 0.5f, -1.0f } },
-					{ "runDown", 1.0f, { 1.0f, -1.0f } },
+					{ "walkUp", 1.0f, { 0.5f, 43.5f / SHANYUNG_SLOPE_RANGE } },
+					{ "runUp", 1.0f, { 1.0f, 36.0f / SHANYUNG_SLOPE_RANGE } },
+					{ "walkDown", 1.0f, { 0.5f, -33.0f / SHANYUNG_SLOPE_RANGE } },
+					{ "runDown", 1.0f, { 1.0f, -28.0f / SHANYUNG_SLOPE_RANGE } },
 				},
 				{ 0.0f, 0.0f },
 				shanyungWeights.data());
@@ -1472,10 +1476,8 @@ namespace sf
 			e_t.position += e_t.Forward() * 0.001f;
 			float heightB = CharacterStepCastShanyung(shanyung);
 			float heightDiff = heightB - heightA;
-			float targetBlendSpacePos = glm::clamp(glm::atan(heightDiff, 0.001f) / glm::radians(40.0f), -1.0f, 1.0f);
-			targetBlendSpacePos *= targetBlendSpacePos;
-			if (heightDiff < 0.0f)
-				targetBlendSpacePos = -targetBlendSpacePos;
+			/* The ground angle, in the same units as the slope clips in the blend space */
+			float targetBlendSpacePos = glm::clamp(glm::degrees(glm::atan(heightDiff, 0.001f)) / SHANYUNG_SLOPE_RANGE, -1.0f, 1.0f);
 			shanyungBlendSpaceCurrentPos.y = glm::mix(shanyungBlendSpaceCurrentPos.y, targetBlendSpacePos, deltaTime * 7.0f);
 			if (shanyungBlendSpaceCurrentPos.x < 0.5f)
 			{

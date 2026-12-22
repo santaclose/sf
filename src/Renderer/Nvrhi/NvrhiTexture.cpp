@@ -109,7 +109,7 @@ nvrhi::TextureHandle sf::Renderer::Nvrhi::CreateTextureFromBitmap(const Bitmap& 
 		if (preserveAlphaCoverage && mip > 0)
 		{
 			std::vector<uint8_t> scaledLevel = level;
-			Mipmap::ScaleAlphaToCoverageU8(scaledLevel, channelCount, alphaCoverage, bitmap.alphaCoverageThreshold);
+			Mipmap::ScaleAlphaToCoverageU8(scaledLevel, channelCount, alphaCoverage, bitmap.alphaCoverageThreshold, bitmap.hasPremultipliedAlpha);
 			commandList->writeTexture(texture, 0, mip, scaledLevel.data(), levelSize.x * texelSize, levelSize.x * levelSize.y * texelSize);
 		}
 		else

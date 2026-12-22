@@ -12,6 +12,7 @@ namespace sf::Renderer::Mipmap
 	/* Fraction of texels whose alpha (last channel) is above alphaReference */
 	float AlphaCoverageU8(const std::vector<uint8_t>& level, uint32_t channelCount, float alphaReference);
 
-	/* Scales alpha so the level has the given coverage, see https://the-witness.net/news/2010/09/computing-alpha-mipmaps/ */
-	void ScaleAlphaToCoverageU8(std::vector<uint8_t>& level, uint32_t channelCount, float coverage, float alphaReference);
+	/* Scales alpha so the level has the given coverage, see https://the-witness.net/news/2010/09/computing-alpha-mipmaps/
+	With premultipliedAlpha the other channels are scaled like each texel's alpha, so dividing by it still gives the same color */
+	void ScaleAlphaToCoverageU8(std::vector<uint8_t>& level, uint32_t channelCount, float coverage, float alphaReference, bool premultipliedAlpha);
 }

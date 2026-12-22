@@ -106,6 +106,7 @@ void sf::Impostor::Bake(const Mesh& mesh)
 	Renderer::ReadBakeTarget(bakeTarget, albedoAtlas);
 	/* Matches the alpha cutoff in impostor.frag so distant impostors don't thin out */
 	albedoAtlas.alphaCoverageThreshold = alphaCutoff;
+	albedoAtlas.hasPremultipliedAlpha = true;
 
 	/* The depth of the color pass is kept, so alpha tested cutouts stay */
 	Renderer::BeginBake();
@@ -137,6 +138,7 @@ bool sf::Impostor::LoadFromFile(const std::string& basePath)
 		normalDepthAtlas.LoadFromFile((basePath + ".normalDepth.bitmap").c_str()))
 	{
 		albedoAtlas.alphaCoverageThreshold = alphaCutoff;
+		albedoAtlas.hasPremultipliedAlpha = true;
 		return true;
 	}
 	Destroy();

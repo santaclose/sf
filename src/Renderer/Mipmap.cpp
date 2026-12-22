@@ -35,7 +35,7 @@ float sf::Renderer::Mipmap::AlphaCoverageU8(const std::vector<uint8_t>& level, u
 	return (float) covered / (float) texelCount;
 }
 
-void sf::Renderer::Mipmap::ScaleAlphaToCoverageU8(std::vector<uint8_t>& level, uint32_t channelCount, float coverage, float alphaReference)
+void sf::Renderer::Mipmap::ScaleAlphaToCoverageU8(std::vector<uint8_t>& level, uint32_t channelCount, float coverage, float alphaReference, bool premultipliedAlpha)
 {
 	assert(alphaReference > 0.0f && alphaReference < 1.0f);
 
@@ -70,7 +70,15 @@ void sf::Renderer::Mipmap::ScaleAlphaToCoverageU8(std::vector<uint8_t>& level, u
 	float scale = alphaReference / glm::max(reference, 1.0f / 255.0f);
 	for (uint32_t i = 0; i < texelCount; i++)
 	{
-		uint8_t& alpha = level[i * channelCount + channelCount - 1];
+		uint8_t* texel = &level[i * channelCount];
+		uint8_t& alpha = texel[channelCount - 1];
+		uint8_t oldAlpha = alpha;
 		alpha = (uint8_t) glm::min((float) alpha * scale + 0.5f, 255.0f);
+		if (!premultipliedAlpha || oldAlpha == 0)
+			continue;
+		/* Not scale, alpha is clamped and rounded */
+		float colorScale = (float) alpha / (float) oldAlpha;
+		for (uint32_t c = 0; c < channelCount - 1; c++)
+			texel[c] = (uint8_t) glm::min((float) texel[c] * colorScale + 0.5f, 255.0f);
 	}
 }

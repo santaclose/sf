@@ -17,6 +17,8 @@ namespace sf
 		uint8_t* buffer = nullptr;
 		/* If above 0, mipmaps keep the fraction of texels with alpha above this value, for alpha tested textures */
 		float alphaCoverageThreshold = 0.0f;
+		/* Colors are already multiplied by alpha, so they're scaled with it when alphaCoverageThreshold changes it */
+		bool hasPremultipliedAlpha = false;
 
 		Bitmap() = default;
 		void CreateSolid(DataType dataType, uint8_t channelCount, uint32_t width, uint32_t height, uint32_t depth = 1, const void* pixelValue = nullptr);

@@ -108,7 +108,7 @@ void sf::GlTexture::CreateFromBitmap(const Bitmap& bitmap, WrapMode wrapMode, bo
 			level = Renderer::Mipmap::DownsampleU8(level, levelSize, nextSize, 4);
 			levelSize = nextSize;
 			std::vector<uint8_t> scaledLevel = level;
-			Renderer::Mipmap::ScaleAlphaToCoverageU8(scaledLevel, 4, alphaCoverage, bitmap.alphaCoverageThreshold);
+			Renderer::Mipmap::ScaleAlphaToCoverageU8(scaledLevel, 4, alphaCoverage, bitmap.alphaCoverageThreshold, bitmap.hasPremultipliedAlpha);
 			glTexImage2D(GL_TEXTURE_2D, mip, internalFormat == -1 ? deducedInternalFormat : internalFormat, levelSize.x, levelSize.y, 0, format, type, scaledLevel.data());
 		}
 	}

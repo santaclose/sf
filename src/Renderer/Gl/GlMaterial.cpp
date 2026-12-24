@@ -124,6 +124,8 @@ void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const
 				texture = (GlTexture*) textures[unif.data.p];
 			else if (unif.data.p != nullptr)
 			{
+				/* Creating it unbinds what's in the active unit, which can be one of the textures already bound for this draw */
+				glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
 				GlTexture* newTexture = new GlTexture();
 				newTexture->CreateFromBitmap(*((Bitmap*)unif.data.p));
 				textures[unif.data.p] = newTexture;

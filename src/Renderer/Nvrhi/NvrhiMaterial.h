@@ -32,6 +32,7 @@ namespace sf
 	{
 	private:
 		const Material* material = nullptr;
+		ShaderVariant variant;
 		Renderer::Nvrhi::ShaderProgram program;
 		nvrhi::InputLayoutHandle inputLayout;
 		nvrhi::BindingLayoutHandle materialLayout;
@@ -51,12 +52,13 @@ namespace sf
 		std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle> meshletPipelines;
 		std::map<std::vector<nvrhi::ITexture*>, nvrhi::BindingSetHandle> bindingSets;
 
+		void BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures);
 		nvrhi::RenderState CreateRenderState(const nvrhi::FramebufferInfo& framebufferInfo, bool depthTest, bool depthWrite,
 			nvrhi::ComparisonFunc depthFunc, NvrhiStencilMode stencilMode) const;
 		nvrhi::BindingLayoutVector GetBindingLayouts(nvrhi::IBindingLayout* rendererLayout) const;
 
 	public:
-		bool Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u);
+		bool Create(const Material* material, const ShaderVariant& variant);
 		void Delete();
 
 		nvrhi::IGraphicsPipeline* GetPipeline(const nvrhi::FramebufferInfo& framebufferInfo, nvrhi::IBindingLayout* rendererLayout,
@@ -67,11 +69,13 @@ namespace sf
 			NvrhiStencilMode stencilMode = NvrhiStencilMode::None);
 		void SetUniform(const std::string& name, const float* values, uint32_t valueCount = 1);
 		void SetUniform(const std::string& name, const int32_t* values, uint32_t valueCount = 1);
-		/* Uploads the uniform block and appends the material descriptor sets, particleBuffer is required if created with a particle buffer layout */
+		/* Uploads the uniform block and appends the material descriptor sets, particleBuffer is required if created with a particle buffer layout,
+		impostorUniforms are the ones from PieceDraw */
 		void Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr,
-			nvrhi::IBuffer* particleBuffer = nullptr);
+			nvrhi::IBuffer* particleBuffer = nullptr, const std::unordered_map<std::string, Uniform>* impostorUniforms = nullptr);
 		/* Drops the binding set holding the particle buffer, so the buffer can be freed */
 		void ReleaseParticleBuffer(nvrhi::IBuffer* particleBuffer);
+		void InvalidateBitmap(const Bitmap& bitmap);
 		void UpdateBufferData(uint32_t bufferIndex, uint32_t location = ~0, uint32_t size = ~0);
 		/* Cached binding sets keep their textures alive, called when renderer textures are replaced */
 		void ClearBindingSets();

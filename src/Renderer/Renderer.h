@@ -75,10 +75,11 @@ namespace sf::Renderer {
 	/* Draws every piece of the mesh's source MeshData into the viewport rectangle, in pixels from the target's top left.
 	There's no frustum culling or LOD selection. materialOverride replaces every piece's material, e.g. for a normal pass.
 	matchDepth only draws where the depth equals what's already there without writing it, so an override pass
-	drawn after the normal one keeps its alpha tested cutouts */
+	drawn after the normal one keeps its alpha tested cutouts.
+	skipImpostorPart leaves out ImpostorDraw in the materials' fragment shaders */
 	void DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewportOffset, const glm::uvec2& viewportSize,
 		const Camera& camera, const Transform& cameraTransform, const Mesh& mesh, const Transform& meshTransform,
-		const Material* materialOverride = nullptr, bool matchDepth = false);
+		const Material* materialOverride = nullptr, bool matchDepth = false, bool skipImpostorPart = false);
 	/* Call after EndBake. Fills a u8 4 channel bitmap the size of the target, bottom row first like the rest of Bitmap.
 	During a frame it submits the frame's work recorded so far and waits for it */
 	void ReadBakeTarget(uint32_t bakeTargetId, Bitmap& outBitmap);

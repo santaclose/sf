@@ -45,15 +45,18 @@ namespace sf::Renderer
 	};
 	std::unordered_map<uint32_t, ParticleSystemData> particleSystemData; // by ParticleSystem::id
 
-	/* Impostor LODs draw a camera facing quad. Each LOD group's impostor is baked the first time one of them is drawn, from
-	the mesh being drawn so it has its materials, and the material drawing it has uniforms pointing into the entry */
+	/* Impostor LODs draw a camera facing quad. Each LOD group's impostor is baked once from its source mesh, the first time
+	one of them is drawn, and the uniforms drawing it point into the entry. MeshData doesn't have materials so they come from
+	the mesh being drawn, all the meshes with the same LOD group are expected to have the same ones */
 	struct ImpostorDrawData
 	{
 		Impostor impostor;
-		Material material;
+		std::unordered_map<std::string, Uniform> uniforms;
 		glm::vec3 boundingSphereCenter;
 	};
 	std::unordered_map<const LODGroup*, ImpostorDrawData> impostorDrawData;
+	/* Draws the impostors that have everything baked, its shader doesn't define ImpostorDraw */
+	Material bakedImpostorMaterial;
 
 	bool IsBillboardVisible(const glm::vec3& center, float size)
 	{
@@ -197,28 +200,42 @@ namespace sf::Renderer
 		}
 	}
 
-	Material& GetImpostorMaterial(const Mesh& mesh)
+	ImpostorDrawData& GetImpostorDrawData(const Mesh& mesh)
 	{
 		std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator it = impostorDrawData.find(mesh.lodGroup);
 		if (it != impostorDrawData.end())
-			return it->second.material;
+			return it->second;
 		ImpostorDrawData& drawData = impostorDrawData[mesh.lodGroup];
 		printf("[Renderer] Baking impostor for LOD group %p\n", mesh.lodGroup);
 		drawData.impostor.Bake(mesh);
 		/* The bake framed the source mesh's bounding sphere */
 		const Sphere& boundingSphere = mesh.GetBoundingSphere();
 		drawData.boundingSphereCenter = boundingSphere.center;
-		drawData.impostor.SetUpMaterial(drawData.material, &drawData.boundingSphereCenter, boundingSphere.radius);
-		return drawData.material;
+		drawData.impostor.SetUpUniforms(drawData.uniforms, &drawData.boundingSphereCenter, boundingSphere.radius);
+		return drawData;
 	}
 
 	void DrawImpostor(const Mesh& mesh, const Transform& transform)
 	{
 		const MeshData& quad = Defaults::MeshDataPlane();
+		ImpostorDrawData& drawData = GetImpostorDrawData(mesh);
 		PieceDraw draw;
-		draw.material = &GetImpostorMaterial(mesh);
+		draw.shaderPart = ShaderPart::Impostor;
+		draw.impostorUniforms = &drawData.uniforms;
 		draw.meshData = &quad;
 		draw.drawEnd = quad.indexCount;
+		const Material* shadingMaterial = Impostor::GetShadingMaterial(mesh);
+		if (shadingMaterial != nullptr)
+		{
+			draw.material = shadingMaterial;
+			draw.uniformOverrides = &mesh.uniformOverrides[0];
+		}
+		else
+		{
+			bakedImpostorMaterial.vertShaderFilePath = "assets/shaders/impostor.vert";
+			bakedImpostorMaterial.fragShaderFilePath = "assets/shaders/impostor.frag";
+			draw.material = &bakedImpostorMaterial;
+		}
 		sharedGpuData.modelTransform = transform;
 		Backend::DrawPiece(draw);
 	}
@@ -317,7 +334,7 @@ sf::Renderer::Stats sf::Renderer::FrameEnd()
 
 void sf::Renderer::DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewportOffset, const glm::uvec2& viewportSize,
 	const Camera& camera, const Transform& cameraTransform, const Mesh& mesh, const Transform& meshTransform,
-	const Material* materialOverride, bool matchDepth)
+	const Material* materialOverride, bool matchDepth, bool skipImpostorPart)
 {
 	const MeshData* meshData = mesh.GetSourceMeshData();
 	assert(meshData != nullptr && meshData->vertexCountPerPrimitive == 3);
@@ -340,6 +357,7 @@ void sf::Renderer::DrawBakeMesh(uint32_t bakeTargetId, const glm::uvec2& viewpor
 	{
 		PieceDraw draw;
 		draw.material = materialOverride != nullptr ? materialOverride : mesh.materials[i];
+		draw.shaderPart = skipImpostorPart ? ShaderPart::Bake : ShaderPart::Full;
 		draw.meshData = meshData;
 		meshData->GetPieceLimits(i, draw.drawStart, draw.drawEnd);
 		draw.uniformOverrides = materialOverride != nullptr ? nullptr : &mesh.uniformOverrides[i];
@@ -802,7 +820,8 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 	std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator impostorIt = impostorDrawData.find(&lodGroup);
 	if (impostorIt != impostorDrawData.end())
 	{
-		InvalidateMaterial(impostorIt->second.material);
+		Backend::InvalidateMaterialBitmap(impostorIt->second.impostor.albedoAtlas);
+		Backend::InvalidateMaterialBitmap(impostorIt->second.impostor.normalDepthAtlas);
 		impostorIt->second.impostor.Destroy();
 		impostorDrawData.erase(impostorIt);
 		printf("[Renderer] Invalidated impostor for LOD group %p\n", &lodGroup);

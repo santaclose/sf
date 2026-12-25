@@ -5,6 +5,7 @@
 #include <fstream>
 #include <cassert>
 #include <cstring>
+#include <regex>
 
 namespace sf::ShaderSource
 {
@@ -149,5 +150,71 @@ namespace sf::ShaderSource
 		if (particleBufferLayout.GetBitmask() != 0u)
 			out += GenerateBufferDeclaration({ "PARTICLES", nullptr, particleBufferLayout, 0, sf::DataType::f32 }, (uint32_t) material.buffers.size(), descriptorSet);
 		return out;
+	}
+
+	static std::string ReadShaderFile(const std::string& filePath)
+	{
+		std::ifstream ifs(filePath + ".glsl");
+		if (ifs.fail())
+			std::cout << "[ShaderSource] Could not read shader file: " << filePath << ".glsl" << std::endl;
+		return std::string((std::istreambuf_iterator<char>(ifs)), (std::istreambuf_iterator<char>()));
+	}
+
+	static bool HasImpostorDraw(const std::string& fragShaderSource)
+	{
+		static const std::regex functionRegex(R"(\bvoid\s+ImpostorDraw\s*\()");
+		return std::regex_search(fragShaderSource, functionRegex);
+	}
+
+	/* The vertex shader's outputs as globals. The impostor's quad has other varyings, but the fragment shader still has to
+	compile with these. impostor.frag sets fWorldPos, so it's always there */
+	static std::string GenerateVaryingGlobals(const std::string& vertShaderSource)
+	{
+		static const std::regex outputRegex(R"((^|\n)[ \t]*(layout\s*\([^)]*\)\s*)?((flat|smooth|noperspective|centroid|sample)\s+)*out\s+(\w+)\s+(\w+)\s*(\[[^\]]*\])?\s*;)");
+		std::string out = "";
+		bool hasWorldPos = false;
+		for (std::sregex_iterator it(vertShaderSource.begin(), vertShaderSource.end(), outputRegex); it != std::sregex_iterator(); it++)
+		{
+			const std::smatch& output = *it;
+			out += output.str(5) + " " + output.str(6) + output.str(7) + ";\n";
+			hasWorldPos = hasWorldPos || output.str(6) == "fWorldPos";
+		}
+		return hasWorldPos ? out : out + "vec3 fWorldPos;\n";
+	}
+
+	static std::string RemoveInputs(const std::string& fragShaderSource)
+	{
+		static const std::regex inputRegex(R"((^|\n)[ \t]*(layout\s*\([^)]*\)\s*)?((flat|smooth|noperspective|centroid|sample)\s+)*in(\s+\w+\s+\w+\s*(\[[^\]]*\])?)?\s*;)");
+		return std::regex_replace(fragShaderSource, inputRegex, "$1");
+	}
+
+	/* Makes main a function that isn't called, so another main can go after it */
+	static std::string RenameMain(const std::string& fragShaderSource)
+	{
+		return "#define main MaterialMain\n" + fragShaderSource + "\n#undef main\n";
+	}
+
+	std::string GetVertShaderFilePath(const sf::Material& material, Renderer::ShaderPart part)
+	{
+		return part == Renderer::ShaderPart::Impostor ? "assets/shaders/impostor.vert" : material.vertShaderFilePath;
+	}
+
+	std::string GetFragShaderFilePath(const sf::Material& material, Renderer::ShaderPart part)
+	{
+		return part == Renderer::ShaderPart::Impostor ? "assets/shaders/impostor.frag" : material.fragShaderFilePath;
+	}
+
+	std::string ResolveImpostorSplit(const sf::Material& material, Renderer::ShaderPart part, const std::string& fragShaderSource)
+	{
+		if (part == Renderer::ShaderPart::Impostor)
+		{
+			std::string materialSource = ReadShaderFile(material.fragShaderFilePath);
+			if (!HasImpostorDraw(materialSource))
+				return "vec3 fWorldPos;\nvoid ImpostorDraw() {}\n" + fragShaderSource;
+			return GenerateVaryingGlobals(ReadShaderFile(material.vertShaderFilePath)) + RenameMain(RemoveInputs(materialSource)) + fragShaderSource;
+		}
+		if (part == Renderer::ShaderPart::Bake && HasImpostorDraw(fragShaderSource))
+			return RenameMain(fragShaderSource) + "void main()\n{\n\tImpostorBake();\n}\n";
+		return fragShaderSource;
 	}
 }

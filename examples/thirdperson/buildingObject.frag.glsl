@@ -10,16 +10,24 @@ uniform vec3 aoSamplerSize;
 uniform vec3 aoSamplerModelPosition;
 uniform vec4 aoSamplerModelRotation;
 
-void main()
+void ImpostorBake()
 {
-	float raw = fVertexAo;
+	OUT_COLOR = vec4(vec3(pow(fVertexAo, 1.0 / 2.2)), 1.0);
+}
+
+void ImpostorDraw()
+{
 	if (useSampler)
 	{
 		vec4 rotUndo = QuatConjugate(aoSamplerModelRotation);
 		vec3 vecModelSpace = QuatRotateVector(rotUndo, fWorldPos - aoSamplerModelPosition);
 		vec3 sampleVector = (vecModelSpace - aoSamplerOrigin) / aoSamplerSize;
-		raw *= texture(aoSampler, sampleVector).r;
+		OUT_COLOR.rgb *= pow(texture(aoSampler, sampleVector).r, 1.0 / 2.2);
 	}
+}
 
-	OUT_COLOR = vec4(vec3(pow(raw, 1.0 / 2.2)), 1.0);
+void main()
+{
+	ImpostorBake();
+	ImpostorDraw();
 }

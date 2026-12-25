@@ -1,5 +1,6 @@
 #include "NvrhiMaterial.h"
 
+#include <algorithm>
 #include <iostream>
 #include <cassert>
 
@@ -9,6 +10,8 @@
 
 /* Every draw writes a new version of the uniform block, this bounds draws per material per frame */
 #define UNIFORM_BUFFER_MAX_VERSIONS 16384
+/* Every LOD group's impostors with the same material share it, so it's as many as the draws in a frame, see SHARED_BUFFER_MAX_VERSIONS */
+#define IMPOSTOR_UNIFORM_BUFFER_MAX_VERSIONS 65536
 
 namespace sf
 {
@@ -44,17 +47,18 @@ namespace sf
 	}
 }
 
-bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout)
+bool sf::NvrhiMaterial::Create(const Material* material, const ShaderVariant& variant)
 {
 	this->material = material;
 	assert(material != nullptr);
+	this->variant = variant;
 	nvrhi::IDevice* device = Renderer::Nvrhi::GetDevice();
-	usesParticleBuffer = particleBufferLayout.GetBitmask() != 0u;
-	if (!Renderer::Nvrhi::CreateProgram(*material, vertexBufferLayout, particleBufferLayout, program))
+	usesParticleBuffer = variant.particleBufferLayout.GetBitmask() != 0u;
+	if (!Renderer::Nvrhi::CreateProgram(*material, variant, program))
 		return false;
 
 	std::vector<nvrhi::VertexAttributeDesc> attributes;
-	const Buffer::LayoutInfo& layout = vertexBufferLayout.GetInfo();
+	const Buffer::LayoutInfo& layout = variant.vertexBufferLayout.GetInfo();
 	for (const std::pair<const Buffer::Component, Buffer::ComponentInfo>& componentPair : layout.components)
 	{
 		const Buffer::ComponentInfo& componentInfo = componentPair.second;
@@ -76,7 +80,7 @@ bool sf::NvrhiMaterial::Create(const Material* material, Buffer::Layout vertexBu
 		.setByteSize(uniformBufferSize)
 		.setIsConstantBuffer(true)
 		.setIsVolatile(true)
-		.setMaxVersions(UNIFORM_BUFFER_MAX_VERSIONS)
+		.setMaxVersions(variant.part == Renderer::ShaderPart::Impostor ? IMPOSTOR_UNIFORM_BUFFER_MAX_VERSIONS : UNIFORM_BUFFER_MAX_VERSIONS)
 		.setDebugName("Material uniforms"));
 
 	nvrhi::BindingLayoutDesc materialLayoutDesc;
@@ -143,11 +147,12 @@ void sf::NvrhiMaterial::Delete()
 nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::FramebufferInfo& framebufferInfo, bool depthTest, bool depthWrite,
 	nvrhi::ComparisonFunc depthFunc, NvrhiStencilMode stencilMode) const
 {
+	const Material& pipelineMaterial = GetPipelineMaterial(*material, variant.part);
 	nvrhi::RenderState renderState;
 	nvrhi::RasterState& raster = renderState.rasterState;
-	raster.cullMode = material->isDoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
+	raster.cullMode = pipelineMaterial.isDoubleSided ? nvrhi::RasterCullMode::None : nvrhi::RasterCullMode::Back;
 	raster.frontCounterClockwise = true; // OpenGL default winding
-	switch (material->drawMode)
+	switch (pipelineMaterial.drawMode)
 	{
 	case MaterialDrawMode::Fill:
 		raster.fillMode = nvrhi::RasterFillMode::Solid;
@@ -179,9 +184,9 @@ nvrhi::RenderState sf::NvrhiMaterial::CreateRenderState(const nvrhi::Framebuffer
 	}
 
 	nvrhi::BlendState& blend = renderState.blendState;
-	blend.alphaToCoverageEnable = material->usesAlphaToCoverage;
+	blend.alphaToCoverageEnable = pipelineMaterial.usesAlphaToCoverage;
 	nvrhi::BlendState::RenderTarget& target = blend.targets[0];
-	switch (material->blendMode)
+	switch (pipelineMaterial.blendMode)
 	{
 	case MaterialBlendMode::None:
 		target.blendEnable = false;
@@ -234,7 +239,7 @@ nvrhi::IGraphicsPipeline* sf::NvrhiMaterial::GetPipeline(const nvrhi::Framebuffe
 	desc.DS = program.tessEvaluation;
 	desc.PS = program.fragment;
 	desc.inputLayout = inputLayout;
-	if (material->UsesTessellation())
+	if (GetPipelineMaterial(*material, variant.part).UsesTessellation())
 	{
 		desc.primType = nvrhi::PrimitiveType::PatchList;
 		desc.patchControlPoints = material->tessPatchVertexCount;
@@ -285,66 +290,80 @@ void sf::NvrhiMaterial::SetUniform(const std::string& name, const int32_t* value
 		Renderer::Nvrhi::WriteUniform(uniformData.data(), uniform->second, values, valueCount);
 }
 
+void sf::NvrhiMaterial::BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures)
+{
+	switch (unif.dataType)
+	{
+	case DataType::bitmap:
+		/* Programs with only one of the fragment shader's parts don't have the other's textures */
+		if (variant.part != Renderer::ShaderPart::Full && std::none_of(program.textures.begin(), program.textures.end(),
+			[&](const Renderer::Nvrhi::ShaderTexture& shaderTexture) { return shaderTexture.name == name; }))
+			break;
+		if (unif.data.p != nullptr)
+		{
+			nvrhi::TextureHandle& texture = textures[unif.data.p];
+			if (!texture)
+				texture = Renderer::Nvrhi::CreateTextureFromBitmap(*((const Bitmap*) unif.data.p));
+			boundTextures[name] = texture;
+			lastBoundTextures[name] = texture;
+		}
+		else if (lastBoundTextures.find(name) != lastBoundTextures.end())
+		{
+			/* GlMaterial leaves the previous texture bound when none is provided and games rely on it,
+			   e.g. only the first piece of a mesh overriding a sampler */
+			boundTextures[name] = lastBoundTextures[name];
+		}
+		break;
+	case DataType::cubemap:
+		break; // cubemaps from the OpenGL backend are not available here, they sample black
+	case DataType::f32:
+		SetUniform(name, &unif.data.f32);
+		break;
+	case DataType::i32:
+		SetUniform(name, &unif.data.i32);
+		break;
+	case DataType::b:
+	case DataType::u32:
+		SetUniform(name, (const int32_t*) &unif.data.u32);
+		break;
+	case DataType::vec2f32:
+	case DataType::vec3f32:
+	case DataType::vec4f32:
+		if (unif.data.p != nullptr)
+			SetUniform(name, (const float*) unif.data.p, GetDataTypeSize(unif.dataType) / 4);
+		break;
+	case DataType::vec2i32:
+	case DataType::vec3i32:
+	case DataType::vec4i32:
+	case DataType::vec2u32:
+	case DataType::vec3u32:
+	case DataType::vec4u32:
+		if (unif.data.p != nullptr)
+			SetUniform(name, (const int32_t*) unif.data.p, GetDataTypeSize(unif.dataType) / 4);
+		break;
+	default:
+		assert(!"Data type not handled");
+		break;
+	}
+}
+
 void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMaterialResources& resources, const std::unordered_map<std::string, UniformData>* uniformOverrides,
-	nvrhi::IBuffer* particleBuffer)
+	nvrhi::IBuffer* particleBuffer, const std::unordered_map<std::string, Uniform>* impostorUniforms)
 {
 	std::unordered_map<std::string, nvrhi::ITexture*> boundTextures;
 	for (const std::pair<const std::string, Uniform>& uniformPair : material->uniforms)
 	{
 		const std::string& name = uniformPair.first;
 		Uniform unif = uniformPair.second;
+		if (impostorUniforms != nullptr && impostorUniforms->find(name) != impostorUniforms->end())
+			continue;
 		if (uniformOverrides != nullptr && uniformOverrides->find(name) != uniformOverrides->end())
 			unif.data = uniformOverrides->at(name);
-		switch (unif.dataType)
-		{
-		case DataType::bitmap:
-			if (unif.data.p != nullptr)
-			{
-				nvrhi::TextureHandle& texture = textures[unif.data.p];
-				if (!texture)
-					texture = Renderer::Nvrhi::CreateTextureFromBitmap(*((const Bitmap*) unif.data.p));
-				boundTextures[name] = texture;
-				lastBoundTextures[name] = texture;
-			}
-			else if (lastBoundTextures.find(name) != lastBoundTextures.end())
-			{
-				/* GlMaterial leaves the previous texture bound when none is provided and games rely on it,
-				   e.g. only the first piece of a mesh overriding a sampler */
-				boundTextures[name] = lastBoundTextures[name];
-			}
-			break;
-		case DataType::cubemap:
-			break; // cubemaps from the OpenGL backend are not available here, they sample black
-		case DataType::f32:
-			SetUniform(name, &unif.data.f32);
-			break;
-		case DataType::i32:
-			SetUniform(name, &unif.data.i32);
-			break;
-		case DataType::b:
-		case DataType::u32:
-			SetUniform(name, (const int32_t*) &unif.data.u32);
-			break;
-		case DataType::vec2f32:
-		case DataType::vec3f32:
-		case DataType::vec4f32:
-			if (unif.data.p != nullptr)
-				SetUniform(name, (const float*) unif.data.p, GetDataTypeSize(unif.dataType) / 4);
-			break;
-		case DataType::vec2i32:
-		case DataType::vec3i32:
-		case DataType::vec4i32:
-		case DataType::vec2u32:
-		case DataType::vec3u32:
-		case DataType::vec4u32:
-			if (unif.data.p != nullptr)
-				SetUniform(name, (const int32_t*) unif.data.p, GetDataTypeSize(unif.dataType) / 4);
-			break;
-		default:
-			assert(!"Data type not handled");
-			break;
-		}
+		BindUniform(name, unif, boundTextures);
 	}
+	if (impostorUniforms != nullptr)
+		for (const std::pair<const std::string, Uniform>& uniformPair : *impostorUniforms)
+			BindUniform(uniformPair.first, uniformPair.second, boundTextures);
 	for (const std::pair<const std::string, RendererUniform>& uniformPair : material->rendererUniforms)
 	{
 		uint32_t index = (uint32_t) uniformPair.second.data;
@@ -411,6 +430,17 @@ void sf::NvrhiMaterial::ReleaseParticleBuffer(nvrhi::IBuffer* particleBuffer)
 void sf::NvrhiMaterial::ClearBindingSets()
 {
 	bindingSets.clear();
+}
+
+void sf::NvrhiMaterial::InvalidateBitmap(const Bitmap& bitmap)
+{
+	std::unordered_map<const void*, nvrhi::TextureHandle>::iterator it = textures.find(&bitmap);
+	if (it == textures.end())
+		return;
+	nvrhi::ITexture* texture = it->second;
+	std::erase_if(lastBoundTextures, [&](const auto& pair) { return pair.second == texture; });
+	std::erase_if(bindingSets, [&](const auto& pair) { return std::find(pair.first.begin(), pair.first.end(), texture) != pair.first.end(); });
+	textures.erase(it);
 }
 
 void sf::NvrhiMaterial::UpdateBufferData(uint32_t bufferIndex, uint32_t location, uint32_t size)

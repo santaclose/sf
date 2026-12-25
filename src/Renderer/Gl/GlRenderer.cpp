@@ -45,7 +45,7 @@ namespace sf::Renderer
 	std::unordered_map<const SkeletonData*, uint32_t> skeletonSsbos;
 	std::unordered_map<const MeshData*, MeshGpuData> meshGpuData;
 	std::unordered_map<uint32_t, uint32_t> particleSsbos; // by ParticleSystem::id
-	std::unordered_map<const Material*, std::unordered_map<uint32_t, GlMaterial*>> materials;
+	std::unordered_map<const Material*, std::unordered_map<uint64_t, GlMaterial*>> materials;
 
 	struct EnvironmentData
 	{
@@ -153,11 +153,11 @@ namespace sf::Renderer
 		Material spriteMat;
 		spriteMat.vertShaderFilePath = "assets/shaders/sprite.vert";
 		spriteMat.fragShaderFilePath = "assets/shaders/sprite.frag";
-		spriteShader.Create(spriteMat, layout);
+		spriteShader.Create(spriteMat, { layout });
 		Material billboardMat;
 		billboardMat.vertShaderFilePath = "assets/shaders/billboard.vert";
 		billboardMat.fragShaderFilePath = "assets/shaders/sprite.frag";
-		billboardShader.Create(billboardMat, layout);
+		billboardShader.Create(billboardMat, { layout });
 
 		const uint32_t indices[6] = { 0, 1, 2, 2, 3, 0 };
 		glGenVertexArrays(1, &bitmapQuad.gl_vao);
@@ -179,20 +179,17 @@ namespace sf::Renderer
 		glBindVertexArray(0);
 	}
 
-	/* A particle buffer layout changes the shader, so it is part of the key */
-	GlMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u)
+	GlMaterial* GetOrCreateMaterial(const Material* material, const ShaderVariant& variant)
 	{
 		assert(material != nullptr);
 
-		/* vertexBufferLayout can be null if using mesh shading */
-		/* Component::MAX <= 16, so each layout fits in 16 bits */
-		uint32_t secondKey = vertexBufferLayout.GetBitmask() | (particleBufferLayout.GetBitmask() << 16);
+		uint64_t secondKey = variant.GetKey();
 
 		if (materials.find(material) != materials.end() && materials[material].find(secondKey) != materials[material].end())
 			return materials[material][secondKey];
 
 		GlMaterial* newMaterial = new GlMaterial();
-		newMaterial->Create(material, vertexBufferLayout, particleBufferLayout);
+		newMaterial->Create(material, variant);
 		materials[material][secondKey] = newMaterial;
 		return newMaterial;
 	}
@@ -408,10 +405,10 @@ void sf::Renderer::Backend::DrawSkybox(const glm::mat4& cameraView, const glm::m
 
 void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 {
-	GlMaterial* materialToUse = GetOrCreateMaterial(draw.material, draw.meshData->vertexBufferLayout, draw.particleBufferLayout);
+	GlMaterial* materialToUse = GetOrCreateMaterial(draw.material, { draw.meshData->vertexBufferLayout, draw.particleBufferLayout, draw.shaderPart });
 	const MeshGpuData& gpuData = GetOrCreateMeshGpuData(draw.meshData);
 
-	materialToUse->Bind(rendererUniformVector, draw.uniformOverrides);
+	materialToUse->Bind(rendererUniformVector, draw.uniformOverrides, draw.impostorUniforms);
 	if (draw.skeletonData != nullptr)
 	{
 		assert(skeletonSsbos.find(draw.skeletonData) != skeletonSsbos.end());
@@ -430,7 +427,7 @@ void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 	glBindVertexArray(gpuData.gl_vao);
 	BindSharedGpuData();
 	GLenum primitive = GL_TRIANGLES;
-	if (draw.material->UsesTessellation())
+	if (GetPipelineMaterial(*draw.material, draw.shaderPart).UsesTessellation())
 	{
 		glPatchParameteri(GL_PATCH_VERTICES, draw.material->tessPatchVertexCount);
 		primitive = GL_PATCHES;
@@ -443,7 +440,7 @@ void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 
 void sf::Renderer::Backend::DrawMeshShading(const Material* material)
 {
-	GlMaterial* materialToUse = GetOrCreateMaterial(material, 0u);
+	GlMaterial* materialToUse = GetOrCreateMaterial(material, {});
 	materialToUse->Bind(rendererUniformVector);
 	BindSharedGpuData();
 	glDrawMeshTasksNV(0, material->meshWorkGroupCount);
@@ -557,7 +554,7 @@ void sf::Renderer::Backend::DrawDebugLines(const std::vector<Debug::LineVertex>&
 		Buffer::Component::Position,
 		Buffer::Component::Color
 	});
-	GlMaterial* material = GetOrCreateMaterial(&lineMaterial, positionColorVertexLayout);
+	GlMaterial* material = GetOrCreateMaterial(&lineMaterial, { positionColorVertexLayout });
 
 	if (debugLines_gl_vao == ~0U)
 	{
@@ -621,16 +618,23 @@ bool sf::Renderer::Backend::InvalidateSkeletonData(const SkeletonData& skeletonD
 
 bool sf::Renderer::Backend::InvalidateMaterial(const Material& material)
 {
-	std::unordered_map<const Material*, std::unordered_map<uint32_t, GlMaterial*>>::iterator it = materials.find(&material);
+	std::unordered_map<const Material*, std::unordered_map<uint64_t, GlMaterial*>>::iterator it = materials.find(&material);
 	if (it == materials.end())
 		return false;
-	for (std::pair<const uint32_t, GlMaterial*>& p : it->second)
+	for (std::pair<const uint64_t, GlMaterial*>& p : it->second)
 	{
 		p.second->Delete();
 		delete p.second;
 	}
 	materials.erase(it);
 	return true;
+}
+
+void sf::Renderer::Backend::InvalidateMaterialBitmap(const Bitmap& bitmap)
+{
+	for (std::pair<const Material* const, std::unordered_map<uint64_t, GlMaterial*>>& pair : materials)
+		for (std::pair<const uint64_t, GlMaterial*>& p : pair.second)
+			p.second->InvalidateBitmap(bitmap);
 }
 
 void sf::Renderer::Backend::Terminate()

@@ -53,7 +53,6 @@ void main()
 	/* Sharpened for alpha to coverage like tree.frag, around the cutoff */
 	float width = max(fwidth(color.a), 0.0001);
 	float alpha = clamp((color.a - alphaCutoff) / width + 0.5, 0.0, 1.0);
-	OUT_COLOR = vec4(albedo, alpha);
 
 	/* The surface is on the view ray, height above the plane through the sphere's center facing the camera, so impostors
 	that overlap are sorted by their surfaces rather than their quads. The frames face about the same way as that plane */
@@ -65,7 +64,14 @@ void main()
 	float rayDistance = (cameraDistance - height) / max(-dot(ray, toCamera / cameraDistance), 1e-4);
 	/* Never in front of the quad, see depth_greater */
 	rayDistance = max(rayDistance, length(fQuadPosition - cameraPosition));
-	vec4 clipPosition = GetCameraMatrix() * vec4(cameraPosition + ray * rayDistance, 1.0);
+	vec3 worldPosition = cameraPosition + ray * rayDistance;
+	OUT_COLOR = vec4(albedo, 1.0);
+	/* From the mesh's own fragment shader, see Material::fragShaderFilePath */
+	fWorldPos = worldPosition;
+	ImpostorDraw();
+	OUT_COLOR.a = alpha;
+
+	vec4 clipPosition = GetCameraMatrix() * vec4(worldPosition, 1.0);
 	float ndcDepth = clipPosition.z / clipPosition.w;
 #ifdef CLIP_DEPTH_ZERO_TO_ONE
 	gl_FragDepth = ndcDepth;

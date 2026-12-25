@@ -43,15 +43,26 @@ namespace sf::Renderer
 		SkipMasked // only draws where the stencil is 0
 	};
 
+	/* What part of the material's shaders a draw runs */
+	enum class ShaderPart
+	{
+		Full,
+		Bake,    // only ImpostorBake if the fragment shader has it, for impostor atlases
+		Impostor // assets/shaders/impostor on a quad, then ImpostorDraw if the fragment shader has it
+	};
+
 	/* One indexed draw of a MeshData index range with a material, model transform from SharedGpuData */
 	struct PieceDraw
 	{
 		const Material* material = nullptr;
+		ShaderPart shaderPart = ShaderPart::Full;
 		const MeshData* meshData = nullptr;
 		uint32_t drawStart = 0; // in indices
 		uint32_t drawEnd = 0;
 		uint32_t instanceCount = 1;
 		const std::unordered_map<std::string, UniformData>* uniformOverrides = nullptr;
+		/* The ones ShaderPart::Impostor needs besides the material's, which they replace if the names are the same */
+		const std::unordered_map<std::string, Uniform>* impostorUniforms = nullptr;
 		/* Binds the skinning transforms from UpdateSkinningBuffer and sets the animate uniform */
 		const SkeletonData* skeletonData = nullptr;
 		/* A particle buffer layout changes the shader, so it is part of the material's key even without a particle buffer */
@@ -116,5 +127,7 @@ namespace sf::Renderer
 		bool InvalidateMeshData(const MeshData& meshData);
 		bool InvalidateSkeletonData(const SkeletonData& skeletonData);
 		bool InvalidateMaterial(const Material& material);
+		/* Drops the bitmap's texture from every material that drew with it */
+		void InvalidateMaterialBitmap(const Bitmap& bitmap);
 	}
 }

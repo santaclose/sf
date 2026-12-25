@@ -55,6 +55,10 @@ namespace sf
 
 	struct Material
 	{
+		/* The fragment shader can define void ImpostorBake() and void ImpostorDraw(), and call them in that order from main.
+		Impostors bake only the first, and run the second when they're drawn, usually for what depends on where an instance is.
+		Without them, or if the pieces of the mesh have different materials, everything is baked. OUT_COLOR has the baked color
+		when ImpostorDraw starts, and fWorldPos is the only input it can use, the others are undefined on an impostor */
 		std::string vertShaderFilePath, fragShaderFilePath, tescShaderFilePath, teseShaderFilePath;
 		std::string taskShaderFilePath, meshShaderFilePath;
 

@@ -6,7 +6,7 @@
 
 #include <Material.h>
 
-#include <BufferLayout.h>
+#include <Renderer/ShaderVariant.h>
 
 namespace sf {
 
@@ -39,8 +39,7 @@ namespace sf {
 		int GetUniformLocation(const std::string& name);
 		int GetOrAssignTextureIndex(const std::string& uniform);
 	public:
-		/* A non empty particleBufferLayout declares the PARTICLES buffer after the material's buffers */
-		void Create(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u);
+		void Create(const Material& material, const ShaderVariant& variant);
 
 		void CreateComputeFromFile(const std::string& computeShaderPath);
 
@@ -50,6 +49,7 @@ namespace sf {
 
 		inline bool Initialized() { return gl_id != -1; };
 		void Bind() const;
+		bool HasUniform(const std::string& name);
 
 		void SetUniformMatrix4fv(const std::string& name, const float* pointer, uint32_t number = 1);
 		void SetUniform1fv(const std::string& name, const float* pointer, uint32_t number = 1);

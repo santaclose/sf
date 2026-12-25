@@ -79,9 +79,9 @@ uint32_t sf::GlShader::CompileShader(uint32_t type, const std::string& source)
 	return id;
 }
 
-void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout)
+void sf::GlShader::Create(const Material& material, const ShaderVariant& variant)
 {
-	if (material.UsesMeshShader())
+	if (material.UsesMeshShader() && variant.part != Renderer::ShaderPart::Impostor)
 	{
 		if (material.UsesTaskShader())
 			taskFileName = material.taskShaderFilePath + ".glsl";
@@ -119,7 +119,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 		}
 		meshShaderSource = ShaderSource::GenerateBufferShaderHeader(material) + meshShaderSource;
 		meshShaderSource = "#version 460\n#extension GL_NV_mesh_shader : require\n" + meshShaderSource;
-		fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragShaderSource;
+		fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + ShaderSource::ResolveImpostorSplit(material, variant.part, fragShaderSource);
 		if (material.UsesTaskShader())
 			ShaderSource::ResolveIncludes(taskShaderSource);
 		ShaderSource::ResolveIncludes(meshShaderSource);
@@ -155,20 +155,21 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 		glDeleteShader(fs);
 		return;
 	}
-	vertFileName = material.vertShaderFilePath + ".glsl";
-	if (material.UsesTessellation())
+	bool usesTessellation = GetPipelineMaterial(material, variant.part).UsesTessellation();
+	vertFileName = ShaderSource::GetVertShaderFilePath(material, variant.part) + ".glsl";
+	if (usesTessellation)
 	{
 		tescFileName = material.tescShaderFilePath + ".glsl";
 		teseFileName = material.teseShaderFilePath + ".glsl";
 	}
-	fragFileName = material.fragShaderFilePath + ".glsl";
-	std::cout << "[GlShader] Creating shader from files: " << vertFileName << ", " << (material.UsesTessellation() ? tescFileName + ", " + teseFileName + ", " : "") << fragFileName << std::endl;
+	fragFileName = ShaderSource::GetFragShaderFilePath(material, variant.part) + ".glsl";
+	std::cout << "[GlShader] Creating shader from files: " << vertFileName << ", " << (usesTessellation ? tescFileName + ", " + teseFileName + ", " : "") << fragFileName << std::endl;
 
 	Delete();
 
 	std::ifstream ifs, ifs2, ifs3, ifs4;
 	ifs = std::ifstream(vertFileName);
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		ifs2 = std::ifstream(tescFileName);
 		ifs3 = std::ifstream(teseFileName);
@@ -177,7 +178,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 
 	if (ifs.fail())
 		std::cout << "[GlShader] Could not read vertex shader file: " << vertFileName << std::endl;
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		if (ifs2.fail())
 			std::cout << "[GlShader] Could not read tessellation control shader file: " << tescFileName << std::endl;
@@ -190,7 +191,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	std::string vertShaderSource, tescShaderSource, teseShaderSource, fragShaderSource;
 	vertShaderSource = std::string((std::istreambuf_iterator<char>(ifs)),
 		(std::istreambuf_iterator<char>()));
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		tescShaderSource = std::string((std::istreambuf_iterator<char>(ifs2)),
 			(std::istreambuf_iterator<char>()));
@@ -200,24 +201,24 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	fragShaderSource = std::string((std::istreambuf_iterator<char>(ifs4)),
 		(std::istreambuf_iterator<char>()));
 
-	vertShaderSource = ShaderSource::GenerateBufferShaderHeader(material, particleBufferLayout) + vertShaderSource;
-	vertShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout) + vertShaderSource;
+	vertShaderSource = ShaderSource::GenerateBufferShaderHeader(material, variant.particleBufferLayout) + vertShaderSource;
+	vertShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout) + vertShaderSource;
 	vertShaderSource = "#version 460\n" + vertShaderSource;
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
-		tescShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + tescShaderSource;
+		tescShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout, false) + tescShaderSource;
 		tescShaderSource = "layout (vertices=" + std::to_string(material.tessPatchVertexCount) + ") out;\n#define VERTICES_PER_PATCH " +
 			std::to_string(material.tessPatchVertexCount) + std::string("\n") + tescShaderSource;
 		tescShaderSource = "#version 460\n" + tescShaderSource;
-		teseShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + teseShaderSource;
+		teseShaderSource = ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout, false) + teseShaderSource;
 		teseShaderSource = "layout (" + std::string(material.tessPatchVertexCount == 3 ? "triangles" : "quads") + ", " + material.tessSpacing + ", " + material.tessWinding + ") in;\n#define VERTICES_PER_PATCH " +
 			std::to_string(material.tessPatchVertexCount) + std::string("\n") + teseShaderSource;
 		teseShaderSource = "#version 460\n" + teseShaderSource;
 	}
-	fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragShaderSource;
+	fragShaderSource = "#version 460\nlayout(location = 0) out vec4 OUT_COLOR;\n" + ShaderSource::ResolveImpostorSplit(material, variant.part, fragShaderSource);
 
 	ShaderSource::ResolveIncludes(vertShaderSource);
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		ShaderSource::ResolveIncludes(tescShaderSource);
 		ShaderSource::ResolveIncludes(teseShaderSource);
@@ -228,7 +229,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	std::cout << "[GlShader] Created program with id " << gl_id << std::endl;
 	uint32_t vs, tcs, tes, fs;
 	vs = CompileShader(GL_VERTEX_SHADER, vertShaderSource);
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		tcs = CompileShader(GL_TESS_CONTROL_SHADER, tescShaderSource);
 		tes = CompileShader(GL_TESS_EVALUATION_SHADER, teseShaderSource);
@@ -237,7 +238,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 
 	if (!vs)
 		std::cout << vertShaderSource << std::endl;
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		if (!tcs)
 			std::cout << tescShaderSource << std::endl;
@@ -248,7 +249,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 		std::cout << fragShaderSource << std::endl;
 
 	glAttachShader(gl_id, vs);
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		glAttachShader(gl_id, tcs);
 		glAttachShader(gl_id, tes);
@@ -259,7 +260,7 @@ void sf::GlShader::Create(const Material& material, Buffer::Layout vertexBufferL
 	glValidateProgram(gl_id);
 
 	glDeleteShader(vs);
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		glDeleteShader(tcs);
 		glDeleteShader(tes);
@@ -303,6 +304,14 @@ void sf::GlShader::Bind() const
 {
 	assert(gl_id != -1);
 	glUseProgram(gl_id);
+}
+
+bool sf::GlShader::HasUniform(const std::string& name)
+{
+	std::unordered_map<std::string, ShaderUniformData>::const_iterator it = uniformCache.find(name);
+	if (it != uniformCache.end() && it->second.location != -1)
+		return true;
+	return glGetUniformLocation(gl_id, name.c_str()) != -1;
 }
 
 int sf::GlShader::GetUniformLocation(const std::string& name)

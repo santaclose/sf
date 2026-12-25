@@ -81,7 +81,8 @@ void sf::Impostor::Bake(const Mesh& mesh)
 	camera.farClippingPlane = boundingSphere.radius * 3.0f;
 
 	uint32_t bakeTarget = Renderer::CreateBakeTarget(glm::uvec2(atlasSize, atlasSize));
-	auto drawFrames = [&](const Material* materialOverride, bool matchDepth)
+	bool hasImpostorPart = GetShadingMaterial(mesh) != nullptr;
+	auto drawFrames = [&](const Material* materialOverride, bool matchDepth, bool skipImpostorPart)
 	{
 		for (uint32_t y = 0; y < framesPerSide; y++)
 		{
@@ -94,14 +95,14 @@ void sf::Impostor::Bake(const Mesh& mesh)
 				/* Viewports are measured from the top, frame rows from the bottom of the bitmap */
 				glm::uvec2 viewportOffset(x * frameSize, atlasSize - (y + 1) * frameSize);
 				Renderer::DrawBakeMesh(bakeTarget, viewportOffset, glm::uvec2(frameSize, frameSize),
-					camera, cameraTransform, mesh, Transform(), materialOverride, matchDepth);
+					camera, cameraTransform, mesh, Transform(), materialOverride, matchDepth, skipImpostorPart);
 			}
 		}
 	};
 
 	Renderer::BeginBake();
 	Renderer::ClearBakeTarget(bakeTarget, glm::vec4(0.0f));
-	drawFrames(nullptr, false);
+	drawFrames(nullptr, false, hasImpostorPart);
 	Renderer::EndBake();
 	Renderer::ReadBakeTarget(bakeTarget, albedoAtlas);
 	/* Matches the alpha cutoff in impostor.frag so distant impostors don't thin out */
@@ -111,7 +112,7 @@ void sf::Impostor::Bake(const Mesh& mesh)
 	/* The depth of the color pass is kept, so alpha tested cutouts stay */
 	Renderer::BeginBake();
 	Renderer::ClearBakeTarget(bakeTarget, glm::vec4(0.5f, 0.5f, 0.5f, 1.0f), false);
-	drawFrames(&normalDepthMaterial, true);
+	drawFrames(&normalDepthMaterial, true, false);
 	Renderer::EndBake();
 	Renderer::ReadBakeTarget(bakeTarget, normalDepthAtlas);
 	FillEmptyDepth(albedoAtlas, normalDepthAtlas, frameSize);
@@ -145,23 +146,28 @@ bool sf::Impostor::LoadFromFile(const std::string& basePath)
 	return false;
 }
 
-void sf::Impostor::SetUpMaterial(Material& material, const glm::vec3* boundingSphereCenter, float boundingSphereRadius) const
+void sf::Impostor::SetUpUniforms(std::unordered_map<std::string, Uniform>& uniforms, const glm::vec3* boundingSphereCenter, float boundingSphereRadius) const
 {
-	material.vertShaderFilePath = "assets/shaders/impostor.vert";
-	material.fragShaderFilePath = "assets/shaders/impostor.frag";
-	material.uniforms["albedoAtlas"] = { DataType::bitmap, &albedoAtlas };
-	material.uniforms["normalDepthAtlas"] = { DataType::bitmap, &normalDepthAtlas };
-	material.uniforms["framesPerSide"].dataType = DataType::f32;
-	material.uniforms["framesPerSide"].data.f32 = (float) framesPerSide;
-	material.uniforms["hemisphere"].dataType = DataType::b;
-	material.uniforms["hemisphere"].data.u32 = hemisphere ? 1 : 0;
-	material.uniforms["boundingSphereCenter"] = { DataType::vec3f32, boundingSphereCenter };
-	material.uniforms["boundingSphereRadius"].dataType = DataType::f32;
-	material.uniforms["boundingSphereRadius"].data.f32 = boundingSphereRadius;
-	material.uniforms["alphaCutoff"].dataType = DataType::f32;
-	material.uniforms["alphaCutoff"].data.f32 = alphaCutoff;
-	material.usesAlphaToCoverage = true;
-	material.isDoubleSided = true;
+	uniforms["albedoAtlas"] = { DataType::bitmap, &albedoAtlas };
+	uniforms["normalDepthAtlas"] = { DataType::bitmap, &normalDepthAtlas };
+	uniforms["framesPerSide"].dataType = DataType::f32;
+	uniforms["framesPerSide"].data.f32 = (float) framesPerSide;
+	uniforms["hemisphere"].dataType = DataType::b;
+	uniforms["hemisphere"].data.u32 = hemisphere ? 1 : 0;
+	uniforms["boundingSphereCenter"] = { DataType::vec3f32, boundingSphereCenter };
+	uniforms["boundingSphereRadius"].dataType = DataType::f32;
+	uniforms["boundingSphereRadius"].data.f32 = boundingSphereRadius;
+	uniforms["alphaCutoff"].dataType = DataType::f32;
+	uniforms["alphaCutoff"].data.f32 = alphaCutoff;
+}
+
+const sf::Material* sf::Impostor::GetShadingMaterial(const Mesh& mesh)
+{
+	const Material* material = mesh.materials[0];
+	for (const Material* pieceMaterial : mesh.materials)
+		if (pieceMaterial != material)
+			return nullptr;
+	return material;
 }
 
 glm::vec3 sf::Impostor::GetFrameDirection(uint32_t frameX, uint32_t frameY) const

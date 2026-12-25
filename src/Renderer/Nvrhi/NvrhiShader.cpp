@@ -317,9 +317,10 @@ namespace sf::Renderer::Nvrhi
 
 		/* The viewport is flipped to keep OpenGL clip space, which flips the sign of screen space y derivatives.
 		Depth isn't, cameraMatrix maps it from 0 to 1 like the depth buffer, see clipSpaceDepthCorrection */
-		std::string AssembleFragmentSource(const std::string& fragSource)
+		std::string AssembleFragmentSource(const Material& material, ShaderPart part, const std::string& fragSource)
 		{
-			return "#version 460\n#define dFdy(p) (-dFdy(p))\n#define CLIP_DEPTH_ZERO_TO_ONE\nlayout(location = 0) out vec4 OUT_COLOR;\n" + fragSource;
+			return "#version 460\n#define dFdy(p) (-dFdy(p))\n#define CLIP_DEPTH_ZERO_TO_ONE\nlayout(location = 0) out vec4 OUT_COLOR;\n" +
+				ShaderSource::ResolveImpostorSplit(material, part, fragSource);
 		}
 
 		bool CompileProgram(std::vector<StageSource>& stages, ShaderProgram& programOut)
@@ -404,7 +405,7 @@ namespace sf::Renderer::Nvrhi
 			return true;
 		}
 
-		bool CreateMeshProgram(const Material& material, ShaderProgram& programOut)
+		bool CreateMeshProgram(const Material& material, ShaderPart part, ShaderProgram& programOut)
 		{
 			if (material.UsesTaskShader())
 			{
@@ -427,7 +428,7 @@ namespace sf::Renderer::Nvrhi
 
 			std::vector<StageSource> stages;
 			stages.push_back({ nvrhi::ShaderType::Mesh, meshSource, material.meshShaderFilePath, std::addressof(programOut.mesh) });
-			stages.push_back({ nvrhi::ShaderType::Pixel, AssembleFragmentSource(fragSource), material.fragShaderFilePath, std::addressof(programOut.fragment) });
+			stages.push_back({ nvrhi::ShaderType::Pixel, AssembleFragmentSource(material, part, fragSource), material.fragShaderFilePath, std::addressof(programOut.fragment) });
 			return CompileProgram(stages, programOut);
 		}
 	}
@@ -443,51 +444,54 @@ void sf::Renderer::Nvrhi::TerminateShaderCompiler()
 	glslang::FinalizeProcess();
 }
 
-bool sf::Renderer::Nvrhi::CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout, ShaderProgram& programOut)
+bool sf::Renderer::Nvrhi::CreateProgram(const Material& material, const ShaderVariant& variant, ShaderProgram& programOut)
 {
-	if (material.UsesMeshShader())
-		return CreateMeshProgram(material, programOut);
+	if (material.UsesMeshShader() && variant.part != ShaderPart::Impostor)
+		return CreateMeshProgram(material, variant.part, programOut);
 
+	bool usesTessellation = GetPipelineMaterial(material, variant.part).UsesTessellation();
+	std::string vertShaderFilePath = ShaderSource::GetVertShaderFilePath(material, variant.part);
+	std::string fragShaderFilePath = ShaderSource::GetFragShaderFilePath(material, variant.part);
 	std::string vertSource, tescSource, teseSource, fragSource;
-	bool filesRead = ReadShaderFile(material.vertShaderFilePath + ".glsl", vertSource);
-	if (material.UsesTessellation())
+	bool filesRead = ReadShaderFile(vertShaderFilePath + ".glsl", vertSource);
+	if (usesTessellation)
 	{
 		filesRead = ReadShaderFile(material.tescShaderFilePath + ".glsl", tescSource) && filesRead;
 		filesRead = ReadShaderFile(material.teseShaderFilePath + ".glsl", teseSource) && filesRead;
 	}
-	filesRead = ReadShaderFile(material.fragShaderFilePath + ".glsl", fragSource) && filesRead;
+	filesRead = ReadShaderFile(fragShaderFilePath + ".glsl", fragSource) && filesRead;
 	if (!filesRead)
 		return false;
-	std::cout << "[NvrhiShader] Creating shader from files: " << material.vertShaderFilePath << ".glsl, " <<
-		(material.UsesTessellation() ? material.tescShaderFilePath + ".glsl, " + material.teseShaderFilePath + ".glsl, " : "") <<
-		material.fragShaderFilePath << ".glsl" << std::endl;
+	std::cout << "[NvrhiShader] Creating shader from files: " << vertShaderFilePath << ".glsl, " <<
+		(usesTessellation ? material.tescShaderFilePath + ".glsl, " + material.teseShaderFilePath + ".glsl, " : "") <<
+		fragShaderFilePath << ".glsl" << std::endl;
 
 	/* Same assembly as GlShader */
 	vertSource = "#version 460\n" +
-		ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout) +
-		ShaderSource::GenerateBufferShaderHeader(material, particleBufferLayout, MaterialBufferDescriptorSet) +
+		ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout) +
+		ShaderSource::GenerateBufferShaderHeader(material, variant.particleBufferLayout, MaterialBufferDescriptorSet) +
 		vertSource;
-	if (material.UsesTessellation())
+	if (usesTessellation)
 	{
 		std::string patchVertexCount = std::to_string(material.tessPatchVertexCount);
 		tescSource = "#version 460\nlayout (vertices=" + patchVertexCount + ") out;\n#define VERTICES_PER_PATCH " + patchVertexCount + "\n" +
-			ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + tescSource;
+			ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout, false) + tescSource;
 		/* Vulkan's tessellation domain origin is upper left instead of lower left, which reverses the generated winding */
 		std::string winding = material.tessWinding == "cw" ? "ccw" : material.tessWinding == "ccw" ? "cw" : material.tessWinding;
 		teseSource = "#version 460\nlayout (" + std::string(material.tessPatchVertexCount == 3 ? "triangles" : "quads") + ", " +
 			material.tessSpacing + ", " + winding + ") in;\n#define VERTICES_PER_PATCH " + patchVertexCount + "\n" +
-			ShaderSource::GenerateVertexAttributeShaderHeader(vertexBufferLayout, false) + teseSource;
+			ShaderSource::GenerateVertexAttributeShaderHeader(variant.vertexBufferLayout, false) + teseSource;
 	}
-	fragSource = AssembleFragmentSource(fragSource);
+	fragSource = AssembleFragmentSource(material, variant.part, fragSource);
 
 	std::vector<StageSource> stages;
-	stages.push_back({ nvrhi::ShaderType::Vertex, vertSource, material.vertShaderFilePath, std::addressof(programOut.vertex) });
-	if (material.UsesTessellation())
+	stages.push_back({ nvrhi::ShaderType::Vertex, vertSource, vertShaderFilePath, std::addressof(programOut.vertex) });
+	if (usesTessellation)
 	{
 		stages.push_back({ nvrhi::ShaderType::Hull, tescSource, material.tescShaderFilePath, std::addressof(programOut.tessControl) });
 		stages.push_back({ nvrhi::ShaderType::Domain, teseSource, material.teseShaderFilePath, std::addressof(programOut.tessEvaluation) });
 	}
-	stages.push_back({ nvrhi::ShaderType::Pixel, fragSource, material.fragShaderFilePath, std::addressof(programOut.fragment) });
+	stages.push_back({ nvrhi::ShaderType::Pixel, fragSource, fragShaderFilePath, std::addressof(programOut.fragment) });
 
 	return CompileProgram(stages, programOut);
 }

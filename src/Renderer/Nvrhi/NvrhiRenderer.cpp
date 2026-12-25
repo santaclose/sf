@@ -72,7 +72,7 @@ namespace sf::Renderer
 		std::unordered_map<const MeshData*, MeshGpuData> meshes;
 		std::unordered_map<const SkeletonData*, SkeletonGpuData> skeletons;
 		std::unordered_map<uint32_t, nvrhi::BufferHandle> particleBuffers; // by ParticleSystem::id
-		std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>> materials;
+		std::unordered_map<const Material*, std::unordered_map<uint64_t, NvrhiMaterial*>> materials;
 
 		InternalMaterial lineMaterial;
 		nvrhi::BufferHandle lineBuffer;
@@ -172,25 +172,23 @@ namespace sf::Renderer
 		return meshGpuData;
 	}
 
-	/* A particle buffer layout changes the shader, so it is part of the key */
-	NvrhiMaterial* GetOrCreateMaterial(const Material* material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout = 0u)
+	NvrhiMaterial* GetOrCreateMaterial(const Material* material, const ShaderVariant& variant)
 	{
 		assert(material != nullptr);
-		/* Component::MAX <= 16, so each layout fits in 16 bits */
-		uint32_t secondKey = vertexBufferLayout.GetBitmask() | (particleBufferLayout.GetBitmask() << 16);
-		std::unordered_map<uint32_t, NvrhiMaterial*>& perLayout = gpu->materials[material];
-		std::unordered_map<uint32_t, NvrhiMaterial*>::iterator it = perLayout.find(secondKey);
-		if (it != perLayout.end())
+		uint64_t secondKey = variant.GetKey();
+		std::unordered_map<uint64_t, NvrhiMaterial*>& perVariant = gpu->materials[material];
+		std::unordered_map<uint64_t, NvrhiMaterial*>::iterator it = perVariant.find(secondKey);
+		if (it != perVariant.end())
 			return it->second;
 
 		NvrhiMaterial* newMaterial = new NvrhiMaterial();
-		if (!newMaterial->Create(material, vertexBufferLayout, particleBufferLayout))
+		if (!newMaterial->Create(material, variant))
 		{
 			/* Remember the failure so the shader is not compiled again every frame */
 			delete newMaterial;
 			newMaterial = nullptr;
 		}
-		perLayout[secondKey] = newMaterial;
+		perVariant[secondKey] = newMaterial;
 		return newMaterial;
 	}
 
@@ -199,7 +197,7 @@ namespace sf::Renderer
 		if (internalMaterial.gpuMaterial != nullptr || internalMaterial.failed)
 			return internalMaterial.gpuMaterial;
 		internalMaterial.gpuMaterial = new NvrhiMaterial();
-		if (!internalMaterial.gpuMaterial->Create(&internalMaterial.material, vertexBufferLayout))
+		if (!internalMaterial.gpuMaterial->Create(&internalMaterial.material, { vertexBufferLayout }))
 		{
 			delete internalMaterial.gpuMaterial;
 			internalMaterial.gpuMaterial = nullptr;
@@ -382,8 +380,8 @@ bool sf::Renderer::Backend::BeginFramebuffer(const Framebuffer& framebuffer)
 			gpu->rendererTextures[(uint32_t) RendererUniformData::BrdfLUT] = gpu->environment.brdfLut;
 			gpu->rendererTextures[SkyboxRendererTexture] = gpu->environment.cubemap;
 			/* Releases the previous environment */
-			for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
-				for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+			for (std::pair<const Material* const, std::unordered_map<uint64_t, NvrhiMaterial*>>& pair : gpu->materials)
+				for (std::pair<const uint64_t, NvrhiMaterial*>& p : pair.second)
 					if (p.second != nullptr)
 						p.second->ClearBindingSets();
 			if (gpu->skyboxMaterial.gpuMaterial != nullptr)
@@ -507,7 +505,7 @@ void sf::Renderer::Backend::DrawSkybox(const glm::mat4& cameraView, const glm::m
 
 void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 {
-	NvrhiMaterial* material = GetOrCreateMaterial(draw.material, draw.meshData->vertexBufferLayout, draw.particleBufferLayout);
+	NvrhiMaterial* material = GetOrCreateMaterial(draw.material, { draw.meshData->vertexBufferLayout, draw.particleBufferLayout, draw.shaderPart });
 	if (material == nullptr)
 		return;
 	const MeshGpuData& meshGpuData = GetOrCreateMeshGpuData(draw.meshData);
@@ -537,7 +535,7 @@ void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 	state.framebuffer = gpu->surface->framebuffer;
 	state.viewport.addViewportAndScissorRect(gpu->viewport);
 	state.bindings.push_back(rendererBindingSet);
-	material->Bind(state.bindings, GetMaterialResources(), draw.uniformOverrides, particleBuffer);
+	material->Bind(state.bindings, GetMaterialResources(), draw.uniformOverrides, particleBuffer, draw.impostorUniforms);
 	state.vertexBuffers = { nvrhi::VertexBufferBinding().setBuffer(meshGpuData.vertexBuffer).setSlot(0).setOffset(0) };
 	state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(meshGpuData.indexBuffer).setFormat(nvrhi::Format::R32_UINT).setOffset(0);
 
@@ -557,7 +555,7 @@ void sf::Renderer::Backend::DrawMeshShading(const Material* material)
 		ReportUnsupported("Mesh shading without VK_EXT_mesh_shader");
 		return;
 	}
-	NvrhiMaterial* materialToUse = GetOrCreateMaterial(material, 0u);
+	NvrhiMaterial* materialToUse = GetOrCreateMaterial(material, {});
 	if (materialToUse == nullptr)
 		return;
 
@@ -619,8 +617,8 @@ void sf::Renderer::Backend::DestroyParticleBuffer(uint32_t particleSystemId)
 	if (it == gpu->particleBuffers.end())
 		return;
 	/* Materials keep a binding set holding the buffer */
-	for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
-		for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+	for (std::pair<const Material* const, std::unordered_map<uint64_t, NvrhiMaterial*>>& pair : gpu->materials)
+		for (std::pair<const uint64_t, NvrhiMaterial*>& p : pair.second)
 			if (p.second != nullptr)
 				p.second->ReleaseParticleBuffer(it->second);
 	gpu->particleBuffers.erase(it);
@@ -725,10 +723,10 @@ bool sf::Renderer::Backend::InvalidateSkeletonData(const SkeletonData& skeletonD
 
 bool sf::Renderer::Backend::InvalidateMaterial(const Material& material)
 {
-	std::unordered_map<const Material*, std::unordered_map<uint32_t, NvrhiMaterial*>>::iterator it = gpu->materials.find(&material);
+	std::unordered_map<const Material*, std::unordered_map<uint64_t, NvrhiMaterial*>>::iterator it = gpu->materials.find(&material);
 	if (it == gpu->materials.end())
 		return false;
-	for (std::pair<const uint32_t, NvrhiMaterial*>& p : it->second)
+	for (std::pair<const uint64_t, NvrhiMaterial*>& p : it->second)
 	{
 		if (p.second == nullptr)
 			continue;
@@ -739,14 +737,22 @@ bool sf::Renderer::Backend::InvalidateMaterial(const Material& material)
 	return true;
 }
 
+void sf::Renderer::Backend::InvalidateMaterialBitmap(const Bitmap& bitmap)
+{
+	for (std::pair<const Material* const, std::unordered_map<uint64_t, NvrhiMaterial*>>& pair : gpu->materials)
+		for (std::pair<const uint64_t, NvrhiMaterial*>& p : pair.second)
+			if (p.second != nullptr)
+				p.second->InvalidateBitmap(bitmap);
+}
+
 void sf::Renderer::Backend::Terminate()
 {
 	if (gpu != nullptr)
 	{
 		Nvrhi::GetDevice()->waitForIdle();
-		for (std::pair<const Material* const, std::unordered_map<uint32_t, NvrhiMaterial*>>& pair : gpu->materials)
+		for (std::pair<const Material* const, std::unordered_map<uint64_t, NvrhiMaterial*>>& pair : gpu->materials)
 		{
-			for (std::pair<const uint32_t, NvrhiMaterial*>& p : pair.second)
+			for (std::pair<const uint64_t, NvrhiMaterial*>& p : pair.second)
 			{
 				if (p.second == nullptr)
 					continue;

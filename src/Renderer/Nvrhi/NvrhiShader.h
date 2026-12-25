@@ -7,6 +7,7 @@
 
 #include <Material.h>
 #include <BufferLayout.h>
+#include <Renderer/ShaderVariant.h>
 
 namespace sf::Renderer::Nvrhi
 {
@@ -52,9 +53,8 @@ namespace sf::Renderer::Nvrhi
 	void InitializeShaderCompiler();
 	void TerminateShaderCompiler();
 
-	/* Builds a material program from the same GLSL files the OpenGL backend uses,
-	a non empty particleBufferLayout declares the PARTICLES buffer after the material's buffers */
-	bool CreateProgram(const Material& material, Buffer::Layout vertexBufferLayout, Buffer::Layout particleBufferLayout, ShaderProgram& programOut);
+	/* Builds a material program from the same GLSL files the OpenGL backend uses */
+	bool CreateProgram(const Material& material, const ShaderVariant& variant, ShaderProgram& programOut);
 
 	/* Compiles a single self-contained Vulkan GLSL stage */
 	nvrhi::ShaderHandle CreateShader(nvrhi::ShaderType type, const std::string& source, const char* debugName);

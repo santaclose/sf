@@ -1021,11 +1021,14 @@ namespace sf
 						t.rotation = glm::quat(glm::vec3(0.0f, -areaRotation, 0.0f));
 						terrain.Sample(t.position, t.position.y);
 						houses[houses.size() - 1 - i].entity.MakeStatic();
-						m.uniformOverrides[0]["aoSampler"].p = &buildingAoBitmaps[buildingToUseIndex];
-						m.uniformOverrides[0]["aoSamplerOrigin"].p = &buildingAoData[buildingToUseIndex].origin;
-						m.uniformOverrides[0]["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
-						m.uniformOverrides[0]["aoSamplerModelPosition"].p = &t.position;
-						m.uniformOverrides[0]["aoSamplerModelRotation"].p = &t.rotation;
+						for (std::unordered_map<std::string, UniformData>& pieceOverrides : m.uniformOverrides)
+						{
+							pieceOverrides["aoSampler"].p = &buildingAoBitmaps[buildingToUseIndex];
+							pieceOverrides["aoSamplerOrigin"].p = &buildingAoData[buildingToUseIndex].origin;
+							pieceOverrides["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
+							pieceOverrides["aoSamplerModelPosition"].p = &t.position;
+							pieceOverrides["aoSamplerModelRotation"].p = &t.rotation;
+						}
 
 						const std::vector<ObjImporter::ObjMarkerExt>* markers = perBuildingMarkers[buildingToUseIndex];
 						for (const ObjImporter::ObjMarkerExt& marker : *markers)

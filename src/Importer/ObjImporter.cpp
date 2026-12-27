@@ -4,7 +4,6 @@
 #include <fstream>
 #include <iostream>
 #include <unordered_map>
-#include <unordered_set>
 
 #include <Importer/ImportCommon.h>
 
@@ -42,8 +41,8 @@ namespace sf::ObjImporter {
 		std::vector<glm::vec3> positions;
 		std::vector<glm::vec3> normals;
 		std::vector<glm::vec2> texCoords;
-		std::vector<ObjFace> faces;
-		std::unordered_set<uint32_t> pieces;
+		/* The faces of each piece */
+		std::vector<std::vector<ObjFace>> pieces;
 
 		std::vector<ObjMarkerExt> markers;
 	};
@@ -168,18 +167,35 @@ int sf::ObjImporter::Load(const std::string& filePath)
 
 	ObjMesh* newObjMesh = new ObjMesh();
 
+	/* One piece per material, files can switch back and forth between them many times. Without materials, one per object */
+	std::unordered_map<std::string, uint32_t> pieceByMaterial;
+	uint32_t currentPiece = 0;
+	newObjMesh->pieces.emplace_back();
+
 	std::string line;
 	while (std::getline(infile, line))
 	{
-		if (line.find("o ") == 0 || line.find("usemtl ") == 0)
+		if (line.find("o ") == 0)
 		{
-			newObjMesh->pieces.insert(newObjMesh->faces.size());
+			if (pieceByMaterial.size() == 0)
+			{
+				currentPiece = newObjMesh->pieces.size();
+				newObjMesh->pieces.emplace_back();
+			}
+		}
+		else if (line.find("usemtl ") == 0)
+		{
+			/* Names can have spaces */
+			std::string materialName = line.substr(7);
+			if (pieceByMaterial.find(materialName) == pieceByMaterial.end())
+			{
+				pieceByMaterial[materialName] = newObjMesh->pieces.size();
+				newObjMesh->pieces.emplace_back();
+			}
+			currentPiece = pieceByMaterial[materialName];
 		}
 		else if (line.find("v ") == 0)
 		{
-			if (newObjMesh->pieces.size() == 0)
-				newObjMesh->pieces.insert(newObjMesh->faces.size());
-
 			newObjMesh->positions.emplace_back();
 			parseVec3(line, newObjMesh->positions.back(), 1);
 		}
@@ -197,7 +213,8 @@ int sf::ObjImporter::Load(const std::string& filePath)
 		}
 		else if (line.find("f ") == 0)
 		{
-			newObjMesh->faces.emplace_back();
+			newObjMesh->pieces[currentPiece].emplace_back();
+			ObjFace& newFace = newObjMesh->pieces[currentPiece].back();
 
 			std::vector<glm::ivec3> parseTarget;
 			parseFace(line, parseTarget, 1);
@@ -208,7 +225,7 @@ int sf::ObjImporter::Load(const std::string& filePath)
 				if (v.x > -1) nVtx.posID = v.x - 1;
 				if (v.y > -1) nVtx.coordsID = v.y - 1;
 				if (v.z > -1) nVtx.normalID = v.z - 1;
-				newObjMesh->faces.back().vertices.push_back(nVtx);
+				newFace.vertices.push_back(nVtx);
 			}
 		}
 		else if (line.find("# marker: ") == 0)
@@ -267,17 +284,20 @@ bool sf::ObjImporter::GenerateMeshData(int id, Buffer::Layout vertexLayout, Mesh
 	// triangulate
 	std::vector<ObjVertex> triangulatedVtxSequence;
 
-	for (int fi = 0; fi < meshes[id]->faces.size(); fi++)
+	for (const std::vector<ObjFace>& pieceFaces : meshes[id]->pieces)
 	{
-		if (meshes[id]->pieces.find(fi) != meshes[id]->pieces.end())
-			pieces.push_back(triangulatedVtxSequence.size());
-
-		const ObjFace& f = meshes[id]->faces[fi];
-		for (int i = 2; i < f.vertices.size(); i++)
+		/* Like the one an object line starts right before its first material */
+		if (pieceFaces.size() == 0)
+			continue;
+		pieces.push_back(triangulatedVtxSequence.size());
+		for (const ObjFace& f : pieceFaces)
 		{
-			triangulatedVtxSequence.push_back(f.vertices[0]);
-			triangulatedVtxSequence.push_back(f.vertices[i - 1]);
-			triangulatedVtxSequence.push_back(f.vertices[i]);
+			for (int i = 2; i < f.vertices.size(); i++)
+			{
+				triangulatedVtxSequence.push_back(f.vertices[0]);
+				triangulatedVtxSequence.push_back(f.vertices[i - 1]);
+				triangulatedVtxSequence.push_back(f.vertices[i]);
+			}
 		}
 	}
 

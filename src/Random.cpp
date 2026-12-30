@@ -1,20 +1,28 @@
 #include "Random.h"
 
+#include <atomic>
+#include <random>
+
 #include <Math.hpp>
+
+/* One generator per thread, so threads don't wait for each other like they do with rand(). Each one starts from a
+different seed, otherwise every thread would get the same numbers */
+static std::atomic<uint32_t> nextSeed{ 1u };
+static thread_local std::mt19937 generator(nextSeed++);
 
 void sf::Random::SetSeed(uint32_t seed)
 {
-	srand(seed);
+	generator.seed(seed);
 }
 
 float sf::Random::Float()
 {
-	return static_cast <float> (rand()) / static_cast <float> (RAND_MAX);
+	return std::uniform_real_distribution<float>(0.0f, 1.0f)(generator);
 }
 
 int sf::Random::Int(int limit)
 {
-	return rand() % limit;
+	return std::uniform_int_distribution<int>(0, limit - 1)(generator);
 }
 
 glm::vec2 sf::Random::UnitVec2()

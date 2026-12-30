@@ -5,8 +5,10 @@
 
 namespace sf::Random
 {
+	/* Only for the calling thread, each thread has its own generator */
 	void SetSeed(uint32_t seed);
 	float Float();
+	/* From 0 to limit - 1 */
 	int Int(int limit);
 	glm::vec2 UnitVec2();
 	glm::vec3 UnitVec3();

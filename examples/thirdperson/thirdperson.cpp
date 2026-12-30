@@ -66,7 +66,8 @@
 /* Every instance on the local network sees every other one. A new player broadcasts a join packet on DISCOVERY_PORT,
 then all players send their state every frame to every player they know about. A state packet from an unknown player
 also adds it, that's how a new player learns about the ones that were already there. Packets are sent as raw memory,
-and the world is only the same everywhere because rand() is never seeded, so all instances must run on the same platform */
+and the world is only the same everywhere because buildings and trees are placed with a fixed seed. Random's numbers
+depend on the standard library, so all instances must run on the same platform */
 #define DISCOVERY_PORT 40100
 #define JOIN_SEND_COUNT 3 // UDP can lose packets
 #define JOIN_SEND_INTERVAL 0.3f
@@ -916,6 +917,9 @@ namespace sf
 			}
 
 			printf("Placing buildings\n");
+			/* Baking AO above uses up random numbers, without this the buildings and trees would move when a cache is missing
+			and the terrain's cached AO wouldn't match them */
+			Random::SetSeed(1);
 			uint32_t attempts = 0;
 			while (attempts < 5000)
 			{

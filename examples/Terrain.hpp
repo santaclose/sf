@@ -1,7 +1,6 @@
 #pragma once
 
 #include <glm/glm.hpp>
-#include <random>
 #include <vector>
 #include <algorithm>
 #include <MeshProcessor.h>
@@ -11,6 +10,7 @@
 #include <Scene/Entity.h>
 #include <EntityIntersect.h>
 #include <Math.hpp>
+#include <Random.h>
 
 namespace sf
 {
@@ -129,9 +129,6 @@ namespace sf
 			#pragma omp parallel for
 			for (int j = 0; j < (int) height; j++)
 			{
-				/* Same directions as Random::UnitVec3, with a generator per row so threads don't share one and every bake is the same */
-				std::mt19937 generator(j);
-				std::uniform_real_distribution<float> unitInterval(0.0f, 1.0f);
 				std::vector<std::pair<bool, float>> rayResults(config->rayCount);
 				std::vector<Entity> nearbyColliders;
 				for (uint32_t i = 0; i < width; i++)
@@ -140,10 +137,7 @@ namespace sf
 					rayOrigin.y = HeightAtPixel((float) i, (float) j) + config->rayOriginOffset;
 					for (int r = 0; r < config->rayCount; r++)
 					{
-						float phi = unitInterval(generator) * Math::Pi * 2.0f;
-						float cosTheta = unitInterval(generator) * 2.0f - 1.0f;
-						float sinTheta = glm::sqrt(1.0f - cosTheta * cosTheta);
-						glm::vec3 rayDir = glm::vec3(sinTheta * glm::cos(phi), sinTheta * glm::sin(phi), cosTheta);
+						glm::vec3 rayDir = Random::UnitVec3();
 						/* Always upwards, the others would hit the ground right away. bottomPlane isn't used */
 						if (rayDir.y < 0.0f)
 							rayDir.y = -rayDir.y;

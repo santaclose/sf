@@ -3,6 +3,23 @@
 #include <Random.h>
 #include <Geometry/Geometry.h>
 
+namespace
+{
+	/* Makes the ray hit the plane if nothing closer did. An origin already below it, like a vertex at the bottom of
+	the mesh moved by rayOriginOffset, hits at distance 0 */
+	void HitBottomPlane(const glm::vec3& rayOrigin, const glm::vec3& rayDir, float planeHeight, float rayDistance, bool& didHit, float& distance)
+	{
+		if (rayDir.y >= 0.0f)
+			return;
+		float planeDistance = glm::max((planeHeight - rayOrigin.y) / rayDir.y, 0.0f);
+		if (planeDistance < rayDistance && (!didHit || planeDistance < distance))
+		{
+			didHit = true;
+			distance = planeDistance;
+		}
+	}
+}
+
 float sf::AmbientOcclusion::ComputeOcclusion(const std::vector<std::pair<bool, float>>& rayResults, float maxDistance, float falloff)
 {
 	float brightness = 1.0f;
@@ -29,34 +46,35 @@ void sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(MeshData& mesh, const V
 	assert(positionDataType == DataType::vec3f32);
 	assert(aoDataType == DataType::f32);
 
-	VertexAmbientOcclusionBakerConfig autoConfig;
-	if (config == nullptr)
+	glm::vec3 boundsMin, boundsMax;
+	if (voxelVolume != nullptr)
 	{
-		if (voxelVolume != nullptr)
-		{
-			glm::vec3 volumeSize = glm::vec3(voxelVolume->voxelCountPerAxis) * voxelVolume->voxelSize;
-			autoConfig.rayDistance = volumeSize.length();
-		}
-		else
-		{
-			glm::vec3 minvpos, maxvpos;
-			minvpos = maxvpos = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, 0);
-			for (int i = 1; i < mesh.vertexCount; i++)
-			{
-				glm::vec3 vertexPos = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, i);
-				minvpos.x = std::min(vertexPos.x, minvpos.x);
-				minvpos.y = std::min(vertexPos.y, minvpos.y);
-				minvpos.z = std::min(vertexPos.z, minvpos.z);
-				maxvpos.x = std::max(vertexPos.x, maxvpos.x);
-				maxvpos.y = std::max(vertexPos.y, maxvpos.y);
-				maxvpos.z = std::max(vertexPos.z, maxvpos.z);
-			}
-			glm::vec3 cornertocorner = maxvpos - minvpos;
-			autoConfig.rayDistance = cornertocorner.length();
-		}
-		autoConfig.falloff = autoConfig.rayDistance * 1.1f;
-		config = &autoConfig;
+		boundsMin = voxelVolume->GetAABMin();
+		boundsMax = voxelVolume->GetAABMax();
 	}
+	else
+	{
+		boundsMin = boundsMax = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, 0);
+		for (int i = 1; i < mesh.vertexCount; i++)
+		{
+			glm::vec3 vertexPos = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, i);
+			boundsMin = glm::min(boundsMin, vertexPos);
+			boundsMax = glm::max(boundsMax, vertexPos);
+		}
+	}
+
+	VertexAmbientOcclusionBakerConfig autoConfig;
+	if (config != nullptr)
+		autoConfig = *config;
+	if (autoConfig.autoConfigure)
+	{
+		/* Capped so the far parts of something big, like the leaves of a tree, don't darken each other */
+		autoConfig.rayDistance = glm::min(3.0f, glm::length(boundsMax - boundsMin));
+		/* Exponent of the occlusion curve, higher makes distant hits occlude more. ComputeOcclusion already divides
+		distances by rayDistance, so the same value works for any mesh size */
+		autoConfig.falloff = 3.3f;
+	}
+	config = &autoConfig;
 
 	#pragma omp parallel for
 	for (int q = 0; q < mesh.vertexCount; q++)
@@ -68,37 +86,40 @@ void sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(MeshData& mesh, const V
 		for (int i = 0; i < config->rayCount; i++)
 		{
 			glm::vec3 rayDir = Random::UnitVec3();
-			if (config->onlyCastRaysUpwards && rayDir.y < 0.0f)
-				rayDir.y = -rayDir.y;
+			glm::vec3 rayOrigin = vertexPos + (rayDir * config->rayOriginOffset);
 
 			bool didHit = false;
-			float distance;
+			float distance = config->rayDistance;
 			if (voxelVolume != nullptr)
 			{
-				didHit = voxelVolume->CastRay(vertexPos + (rayDir * config->rayOriginOffset), rayDir, true, &distance) != nullptr;
+				didHit = voxelVolume->CastRay(rayOrigin, rayDir, true, &distance) != nullptr;
 				if (distance > config->rayDistance)
 					distance = config->rayDistance;
-				rayResults[i] = { didHit, distance };
 			}
 			else
 			{
-				for (int j = 0; j < mesh.indexCount && !didHit; j += 3) // for each face, intersect
+				for (int j = 0; j < mesh.indexCount; j += 3) // for each face, keep the closest intersection
 				{
 					if (mesh.indexBuffer[j + 0] == q || mesh.indexBuffer[j + 1] == q || mesh.indexBuffer[j + 2] == q)
 						continue; // current vertex belongs to this face
 
+					const glm::vec3& a = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 0]);
+					const glm::vec3& b = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 1]);
+					const glm::vec3& c = *mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 2]);
+
+					/* Faces block rays from both sides like voxels do, but IntersectRayTriangle only hits the front */
 					Geometry::RayHit rh;
-					didHit = Geometry::IntersectRayTriangle(vertexPos + (rayDir * config->rayOriginOffset), rayDir,
-						*mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 0]),
-						*mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 1]),
-						*mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[j + 2]),
-						&rh);
-					if (didHit)
-						distance = rh.distance;
+					if (Geometry::IntersectRayTriangle(rayOrigin, rayDir, a, b, c, &rh) ||
+						Geometry::IntersectRayTriangle(rayOrigin, rayDir, a, c, b, &rh))
+					{
+						didHit = true;
+						distance = glm::min(distance, rh.distance);
+					}
 				}
-				if (distance > config->rayDistance)
-					distance = config->rayDistance;
 			}
+			if (config->bottomPlane)
+				HitBottomPlane(rayOrigin, rayDir, boundsMin.y, config->rayDistance, didHit, distance);
+			rayResults[i] = { didHit, distance };
 		}
 		*aoTarget = ComputeOcclusion(rayResults, config->rayDistance, config->falloff);
 	}
@@ -129,15 +150,22 @@ void sf::AmbientOcclusion::AmbientOcclusionBitmapFromVoxelVolume(const VoxelVolu
 	assert(bitmap.depth == voxelVolume.voxelCountPerAxis.z);
 
 	VertexAmbientOcclusionBakerConfig autoConfig;
-	if (config == nullptr)
+	if (config != nullptr)
 	{
-		glm::vec3 volumeSize = glm::vec3(voxelVolume.voxelCountPerAxis) * voxelVolume.voxelSize;
-		autoConfig.rayDistance = volumeSize.length();
-		autoConfig.falloff = autoConfig.rayDistance * 1.1f;
-		autoConfig.denoisePasses = 30;
-		autoConfig.onlyCastRaysUpwards = true;
-		config = &autoConfig;
+		autoConfig = *config;
 	}
+	else
+	{
+		autoConfig.denoisePasses = 30;
+		autoConfig.bottomPlane = true;
+	}
+	if (autoConfig.autoConfigure)
+	{
+		/* Capped at about the height of a room. With a building's size, every ceiling counts as close and interiors turn black */
+		autoConfig.rayDistance = glm::min(3.0f, glm::length(voxelVolume.GetAABMax() - voxelVolume.GetAABMin()));
+		autoConfig.falloff = 3.3f;
+	}
+	config = &autoConfig;
 
 	#pragma omp parallel for
 	for (int i = 0; i < bitmap.width; i++)
@@ -153,14 +181,14 @@ void sf::AmbientOcclusion::AmbientOcclusionBitmapFromVoxelVolume(const VoxelVolu
 				for (int i = 0; i < config->rayCount; i++)
 				{
 					glm::vec3 rayDir = Random::UnitVec3();
-					if (config->onlyCastRaysUpwards && rayDir.y < 0.0f)
-						rayDir.y = -rayDir.y;
+					glm::vec3 rayOrigin = centerOfVoxel + (rayDir * config->rayOriginOffset);
 
-					bool didHit = false;
-					float distance;
-					didHit = voxelVolume.CastRay(centerOfVoxel + (rayDir * config->rayOriginOffset), rayDir, false, &distance) != nullptr;
+					float distance = config->rayDistance;
+					bool didHit = voxelVolume.CastRay(rayOrigin, rayDir, false, &distance) != nullptr;
 					if (distance > config->rayDistance)
 						distance = config->rayDistance;
+					if (config->bottomPlane)
+						HitBottomPlane(rayOrigin, rayDir, voxelVolume.GetAABMin().y, config->rayDistance, didHit, distance);
 					rayResults[i] = { didHit, distance };
 				}
 				float ao = ComputeOcclusion(rayResults, config->rayDistance, config->falloff);

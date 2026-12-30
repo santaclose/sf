@@ -30,6 +30,12 @@ namespace hom
 		"assets/examples/rb3d/Sugar Maple 01_2988619.glb",
 	};
 
+	/* Towel racks hang on the wall */
+	bool StandsOnFloor(const std::string& path)
+	{
+		return path.find("Towel Rack") == std::string::npos && path.find("TowelRack") == std::string::npos;
+	}
+
 	void LoadAsset(const std::string& path, const sf::Buffer::Layout& vertexBufferLayout)
 	{
 		std::string cachedMeshPath = sf::FileUtils::RemoveExtension(path) + std::string(".mesh");
@@ -55,7 +61,9 @@ namespace hom
 
 			sf::VoxelVolumeData vv;
 			vv.BuildFromMesh(*meshDataPerObject[path], 0.03f);
-			sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*meshDataPerObject[path], &vv);
+			sf::VertexAmbientOcclusionBakerConfig aoConfig;
+			aoConfig.bottomPlane = StandsOnFloor(path);
+			sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*meshDataPerObject[path], &vv, &aoConfig);
 			meshDataPerObject[path]->SaveToFile(cachedMeshPath.c_str());
 		}
 

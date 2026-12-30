@@ -118,9 +118,8 @@ namespace sf
 				/* Rays reach 64 pixels instead of the whole terrain, every pixel casting rays that far would be too slow */
 				autoConfig.rayCount = 128;
 				autoConfig.rayDistance = 64.0f * this->heightmapPixelSize;
-				autoConfig.falloff = autoConfig.rayDistance * 1.1f;
+				autoConfig.falloff = 3.3f;
 				autoConfig.denoisePasses = 30;
-				autoConfig.onlyCastRaysUpwards = true;
 				config = &autoConfig;
 			}
 
@@ -145,7 +144,8 @@ namespace sf
 						float cosTheta = unitInterval(generator) * 2.0f - 1.0f;
 						float sinTheta = glm::sqrt(1.0f - cosTheta * cosTheta);
 						glm::vec3 rayDir = glm::vec3(sinTheta * glm::cos(phi), sinTheta * glm::sin(phi), cosTheta);
-						if (config->onlyCastRaysUpwards && rayDir.y < 0.0f)
+						/* Always upwards, the others would hit the ground right away. bottomPlane isn't used */
+						if (rayDir.y < 0.0f)
 							rayDir.y = -rayDir.y;
 
 						Geometry::RayHit terrainHit;

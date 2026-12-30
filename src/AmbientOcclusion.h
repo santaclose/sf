@@ -13,10 +13,13 @@ namespace sf {
 	struct VertexAmbientOcclusionBakerConfig
 	{
 		int rayCount = 2000;
-		bool onlyCastRaysUpwards = false;
+		/* Rays are also blocked by an infinite horizontal plane at the bottom of the voxel volume, or of the mesh without one.
+		For things that stand on a floor the bake doesn't include */
+		bool bottomPlane = false;
 		float rayOriginOffset = 0.001f;
 		float denoiseWeight = 0.2f;
 		int denoisePasses = 2;
+		/* Replaces the ones below with values that suit what's being baked */
 		bool autoConfigure = true;
 			float rayDistance = 5.0f;
 			float falloff = 6.0f;

@@ -95,6 +95,8 @@ namespace sf
 		MeshData* buildingMeshes[3];
 		MeshData* buildingColMeshes[3];
 		Bitmap buildingAoBitmaps[3];
+		/* Where the walls are, with voxels thinner than them. building.frag uses it to keep its AO samples out of the walls */
+		Bitmap buildingSolidBitmaps[3];
 		BitmapAoData buildingAoData[3];
 		const std::vector<const char*> buildingMeshNames = {"ba2f", "ba3f", "house"};
 		std::vector<const std::vector<ObjImporter::ObjMarkerExt>*> perBuildingMarkers;
@@ -428,6 +430,12 @@ namespace sf
 			Transform& gunT = gun.GetComponent<Transform>();
 			gunT = e_t;
 			gunT.Apply(gunEntitySpace);
+
+			/* Same building or terrain AO as Shanyung, set in CharacterStepCastShanyung */
+			std::unordered_map<std::string, UniformData>& shanyungOverrides = shanyung.GetComponent<SkinnedMesh>().uniformOverrides[0];
+			for (std::unordered_map<std::string, UniformData>& gunOverrides : gun.GetComponent<Mesh>().uniformOverrides)
+				for (const char* name : { "useAoSampler", "useTerrainAo", "aoSampler", "aoSamplerOrigin", "aoSamplerSize", "aoSamplerModelPosition", "aoSamplerModelRotation" })
+					gunOverrides[name] = shanyungOverrides[name];
 
 			if (fired)
 				tracers.push_back({ gunT.ApplyToPoint(gunMuzzle), aimTarget, TRACER_LIFETIME });
@@ -824,6 +832,7 @@ namespace sf
 		buildingMaterial.vertShaderFilePath = "assets/shaders/default.vert";
 		buildingMaterial.fragShaderFilePath = "examples/thirdperson/building.frag";
 		buildingMaterial.uniforms["aoSampler"] = { DataType::bitmap, nullptr };
+		buildingMaterial.uniforms["solidSampler"] = { DataType::bitmap, nullptr };
 		buildingMaterial.uniforms["aoSamplerOrigin"] = { DataType::vec3f32, nullptr };
 		buildingMaterial.uniforms["aoSamplerSize"] = { DataType::vec3f32, nullptr };
 		buildingMaterial.uniforms["aoSamplerModelPosition"] = { DataType::vec3f32, nullptr };
@@ -893,12 +902,15 @@ namespace sf
 
 				sf::VoxelVolumeData vv2;
 				vv2.BuildFromMesh(*buildingMeshes[i], 0.12, 0u, 2);
+				vv2.FillInsideOfMesh(*buildingMeshes[i]);
 				std::string aoBitmapFileName = std::string("assets/examples/") + std::string(name) + std::string(".bitmap");
 				if (!buildingAoBitmaps[i].LoadFromFile(aoBitmapFileName.c_str()))
 				{
 					sf::AmbientOcclusion::AmbientOcclusionBitmapFromVoxelVolume(vv2, buildingAoBitmaps[i]);
 					buildingAoBitmaps[i].SaveToFile(aoBitmapFileName.c_str());
 				}
+
+				vv2.InsideOfMeshToBitmap(*buildingMeshes[i], 2, buildingSolidBitmaps[i]);
 
 				buildingAoData[i].origin = vv2.offset;
 				buildingAoData[i].size = glm::vec3((float) vv2.voxelCountPerAxis.x * vv2.voxelSize, (float) vv2.voxelCountPerAxis.y * vv2.voxelSize, (float) vv2.voxelCountPerAxis.z * vv2.voxelSize);
@@ -1028,6 +1040,7 @@ namespace sf
 						for (std::unordered_map<std::string, UniformData>& pieceOverrides : m.uniformOverrides)
 						{
 							pieceOverrides["aoSampler"].p = &buildingAoBitmaps[buildingToUseIndex];
+							pieceOverrides["solidSampler"].p = &buildingSolidBitmaps[buildingToUseIndex];
 							pieceOverrides["aoSamplerOrigin"].p = &buildingAoData[buildingToUseIndex].origin;
 							pieceOverrides["aoSamplerSize"].p = &buildingAoData[buildingToUseIndex].size;
 							pieceOverrides["aoSamplerModelPosition"].p = &t.position;

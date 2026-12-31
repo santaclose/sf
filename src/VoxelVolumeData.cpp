@@ -3,6 +3,8 @@
 #include <Geometry/Geometry.h>
 #include <Math.hpp>
 
+#include <algorithm>
+
 void sf::VoxelVolumeData::BuildEmpty(const glm::uvec3& voxelCountPerAxis, Buffer::Layout voxelBufferLayout, float voxelSize, const glm::vec3& offset)
 {
 	this->voxelBufferLayout = voxelBufferLayout;
@@ -173,6 +175,91 @@ void sf::VoxelVolumeData::BuildFromMesh(const MeshData& mesh, float voxelSize, B
 			}
 		}
 	}
+}
+
+void sf::VoxelVolumeData::InsideOfMeshToBitmap(const MeshData& mesh, uint32_t resolutionScale, Bitmap& bitmap) const
+{
+	glm::ivec3 size(voxelCountPerAxis * resolutionScale);
+	float scaledVoxelSize = voxelSize / (float) resolutionScale;
+	bitmap.Destroy();
+	uint8_t outside = 0;
+	bitmap.CreateSolid(DataType::u8, 1, size.x, size.y, size.z, &outside);
+
+	/* Rays from each center count the triangles they cross, 1 going out of the mesh and -1 going in, until the count is above 0,
+	which means the center is inside. Counting works where parts of the mesh overlap, and stopping there ignores what's farther,
+	like a ground floor with no bottom. Both directions along any axis have to agree, one axis is enough because meshes
+	can have open sides, like a floor that ends at the walls */
+	for (int axis = 0; axis < 3; axis++)
+	{
+		int u = (axis + 1) % 3;
+		int v = (axis + 2) % 3;
+		std::vector<std::vector<std::pair<float, int>>> crossings((size_t) size[u] * size[v]);
+		/* Keeps the rays off the edges shared by two triangles, which would count twice */
+		glm::dvec2 nudge(0.00137, 0.00211);
+		for (uint32_t i = 0; i < mesh.indexCount; i += 3)
+		{
+			glm::vec3 p[3];
+			for (int j = 0; j < 3; j++)
+				p[j] = (*mesh.ReadVertexComponent<glm::vec3>(Buffer::Component::Position, mesh.indexBuffer[i + j]) - offset) / scaledVoxelSize;
+			glm::dvec2 a(p[0][u], p[0][v]), b(p[1][u], p[1][v]), c(p[2][u], p[2][v]);
+			double area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+			if (glm::abs(area) < 1e-9)
+				continue;
+			glm::ivec2 from = glm::max(glm::ivec2(glm::floor(glm::min(glm::min(a, b), c) - 0.5)), glm::ivec2(0));
+			glm::ivec2 to = glm::min(glm::ivec2(glm::ceil(glm::max(glm::max(a, b), c))), glm::ivec2(size[u], size[v]) - 1);
+			for (int y = from.y; y <= to.y; y++)
+				for (int x = from.x; x <= to.x; x++)
+				{
+					glm::dvec2 q = glm::dvec2(x, y) + 0.5 + nudge;
+					double wa = ((b.x - q.x) * (c.y - q.y) - (b.y - q.y) * (c.x - q.x)) / area;
+					double wb = ((c.x - q.x) * (a.y - q.y) - (c.y - q.y) * (a.x - q.x)) / area;
+					double wc = 1.0 - wa - wb;
+					if (wa < 0.0 || wb < 0.0 || wc < 0.0)
+						continue;
+					float height = (float) (wa * p[0][axis] + wb * p[1][axis] + wc * p[2][axis]);
+					crossings[(size_t) y * size[u] + x].push_back({ height, area > 0.0 ? 1 : -1 });
+				}
+		}
+		for (int y = 0; y < size[v]; y++)
+			for (int x = 0; x < size[u]; x++)
+			{
+				std::vector<std::pair<float, int>>& line = crossings[(size_t) y * size[u] + x];
+				std::sort(line.begin(), line.end());
+				for (int h = 0; h < size[axis]; h++)
+				{
+					int next = 0;
+					while (next < (int) line.size() && line[next].first <= (float) h + 0.5f)
+						next++;
+					int up = 0;
+					for (int i = next; i < (int) line.size() && up <= 0; i++)
+						up += line[i].second;
+					int down = 0;
+					for (int i = next - 1; i >= 0 && down <= 0; i--)
+						down -= line[i].second;
+					if (up > 0 && down > 0)
+					{
+						glm::uvec3 voxel;
+						voxel[axis] = h;
+						voxel[u] = x;
+						voxel[v] = y;
+						*bitmap.AccessPixel(voxel) = 255;
+					}
+				}
+			}
+	}
+}
+
+void sf::VoxelVolumeData::FillInsideOfMesh(const MeshData& mesh)
+{
+	Bitmap inside;
+	InsideOfMeshToBitmap(mesh, 1, inside);
+	glm::uvec3 voxel;
+	for (voxel.z = 0; voxel.z < voxelCountPerAxis.z; voxel.z++)
+		for (voxel.y = 0; voxel.y < voxelCountPerAxis.y; voxel.y++)
+			for (voxel.x = 0; voxel.x < voxelCountPerAxis.x; voxel.x++)
+				if (*inside.AccessPixel(voxel) > 0)
+					CreateVoxel(voxel);
+	inside.Destroy();
 }
 
 // https://www.researchgate.net/publication/2611491_A_Fast_Voxel_Traversal_Algorithm_for_Ray_Tracing

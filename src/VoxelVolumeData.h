@@ -4,6 +4,7 @@
 #include <glm/gtx/hash.hpp>
 #include <unordered_set>
 #include <MeshData.h>
+#include <Bitmap.h>
 #include <Hash.h>
 
 #include <cstring>
@@ -25,6 +26,11 @@ namespace sf {
 
 		void BuildEmpty(const glm::uvec3& voxelCountPerAxis, Buffer::Layout voxelBufferLayout = 0u, float voxelSize = 1.0f, const glm::vec3& offset = { 0.0f, 0.0f, 0.0f });
 		void BuildFromMesh(const MeshData& meshData, float voxelSize, Buffer::Layout voxelBufferLayout = 0u, uint32_t marginVoxelCount = 0);
+		/* BuildFromMesh only creates voxels where there are triangles, this adds the ones between them. Their components are 0 */
+		void FillInsideOfMesh(const MeshData& meshData);
+		/* 255 where a voxel's center is inside the mesh and 0 elsewhere, with the bounds of this volume and resolutionScale times
+		its voxels along each axis */
+		void InsideOfMeshToBitmap(const MeshData& meshData, uint32_t resolutionScale, Bitmap& bitmap) const;
 
 		void* CastRay(const glm::vec3& origin, const glm::vec3& direction, bool avoidEarlyCollision = true, float* out_t = nullptr) const;
 

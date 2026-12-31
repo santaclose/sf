@@ -34,5 +34,8 @@ namespace sf {
 		/* Blends each pixel of a u8 single channel bitmap, 2D or 3D, with its neighbors along each axis.
 		If canBlend is given, a pixel only blends with the neighbors it returns true for */
 		static void DenoiseBitmap(Bitmap& bitmap, int passes, float weight, const std::function<bool(const glm::uvec3&, const glm::uvec3&)>& canBlend = nullptr);
+		/* Gives solid voxels the average of the open voxels around them. Rays from inside a wall are blocked right away, so they
+		bake almost black, and filtering would blend that in next to every wall */
+		static void FillSolidVoxels(const VoxelVolumeData& voxelVolume, Bitmap& bitmap);
 	};
 }

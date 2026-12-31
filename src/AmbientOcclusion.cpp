@@ -201,6 +201,65 @@ void sf::AmbientOcclusion::AmbientOcclusionBitmapFromVoxelVolume(const VoxelVolu
 	{
 		return (voxelVolume.GetVoxel(a) != nullptr) == (voxelVolume.GetVoxel(b) != nullptr);
 	});
+
+	FillSolidVoxels(voxelVolume, bitmap);
+}
+
+void sf::AmbientOcclusion::FillSolidVoxels(const VoxelVolumeData& voxelVolume, Bitmap& bitmap)
+{
+	assert(bitmap.dataType == DataType::u8);
+	assert(bitmap.channelCount == 1);
+	glm::ivec3 size(bitmap.width, bitmap.height, bitmap.depth);
+	auto indexOf = [&](const glm::ivec3& voxel) { return (size_t) voxel.x + (size_t) size.x * ((size_t) voxel.y + (size_t) size.y * (size_t) voxel.z); };
+
+	std::vector<bool> filled((size_t) size.x * size.y * size.z);
+	std::vector<glm::ivec3> pending;
+	for (int z = 0; z < size.z; z++)
+		for (int y = 0; y < size.y; y++)
+			for (int x = 0; x < size.x; x++)
+			{
+				glm::ivec3 voxel(x, y, z);
+				filled[indexOf(voxel)] = voxelVolume.GetVoxel(glm::uvec3(voxel)) == nullptr;
+				if (!filled[indexOf(voxel)])
+					pending.push_back(voxel);
+			}
+
+	/* Each pass goes one voxel deeper, and only reads what earlier passes filled so the order of the voxels doesn't matter */
+	while (!pending.empty())
+	{
+		std::vector<std::pair<glm::ivec3, uint8_t>> results;
+		std::vector<glm::ivec3> stillPending;
+		for (const glm::ivec3& voxel : pending)
+		{
+			uint32_t sum = 0;
+			uint32_t count = 0;
+			glm::ivec3 from = glm::max(voxel - 1, glm::ivec3(0));
+			glm::ivec3 to = glm::min(voxel + 1, size - 1);
+			for (int z = from.z; z <= to.z; z++)
+				for (int y = from.y; y <= to.y; y++)
+					for (int x = from.x; x <= to.x; x++)
+					{
+						if (filled[indexOf({ x, y, z })])
+						{
+							sum += *bitmap.AccessPixel(glm::uvec3(x, y, z));
+							count++;
+						}
+					}
+			if (count > 0)
+				results.push_back({ voxel, (uint8_t) (sum / count) });
+			else
+				stillPending.push_back(voxel);
+		}
+		/* There are no open voxels to fill from */
+		if (results.empty())
+			break;
+		for (const std::pair<glm::ivec3, uint8_t>& result : results)
+		{
+			*bitmap.AccessPixel(glm::uvec3(result.first)) = result.second;
+			filled[indexOf(result.first)] = true;
+		}
+		pending = stillPending;
+	}
 }
 
 void sf::AmbientOcclusion::DenoiseBitmap(Bitmap& bitmap, int passes, float weight, const std::function<bool(const glm::uvec3&, const glm::uvec3&)>& canBlend)

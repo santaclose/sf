@@ -584,8 +584,8 @@ void sf::Renderer::DrawParticleSystem(const ParticleSystem& particleSystem, cons
 void sf::Renderer::DrawBitmapImage(const BitmapImage& bitmapImage, const ScreenCoordinates& screenCoordinates)
 {
 	glm::vec2 spriteTopLeft = screenCoordinates.origin * GetViewportSize() + (glm::vec2) screenCoordinates.offset;
-	if (bitmapImage.alignmentH != ALIGNMENT_LEFT) spriteTopLeft.x -= ((float)bitmapImage.bitmap->width) * (bitmapImage.alignmentH * 0.5f);
-	if (bitmapImage.alignmentV != ALIGNMENT_LEFT) spriteTopLeft.y -= ((float)bitmapImage.bitmap->height) * (bitmapImage.alignmentV * 0.5f);
+	if (bitmapImage.alignmentH != Alignment::Left) spriteTopLeft.x -= ((float)bitmapImage.bitmap->width) * ((float) bitmapImage.alignmentH * 0.5f);
+	if (bitmapImage.alignmentV != Alignment::Top) spriteTopLeft.y -= ((float)bitmapImage.bitmap->height) * ((float) bitmapImage.alignmentV * 0.5f);
 	spriteTopLeft = glm::vec2(glm::round(spriteTopLeft.x), glm::round(spriteTopLeft.y));
 	glm::vec2 spriteSize = glm::vec2((float) bitmapImage.bitmap->width, (float) bitmapImage.bitmap->height);
 
@@ -648,8 +648,8 @@ void sf::Renderer::DrawVectorImage(const VectorImage& vectorImage, const ScreenC
 		return;
 	glm::vec2 imageSize = vectorImage.vectorGraphic->size * vectorImage.scale;
 	glm::vec2 imageTopLeft = screenCoordinates.origin * GetViewportSize() + (glm::vec2) screenCoordinates.offset;
-	if (vectorImage.alignmentH != ALIGNMENT_LEFT) imageTopLeft.x -= imageSize.x * (vectorImage.alignmentH * 0.5f);
-	if (vectorImage.alignmentV != ALIGNMENT_LEFT) imageTopLeft.y -= imageSize.y * (vectorImage.alignmentV * 0.5f);
+	if (vectorImage.alignmentH != Alignment::Left) imageTopLeft.x -= imageSize.x * ((float) vectorImage.alignmentH * 0.5f);
+	if (vectorImage.alignmentV != Alignment::Top) imageTopLeft.y -= imageSize.y * ((float) vectorImage.alignmentV * 0.5f);
 	imageTopLeft = glm::vec2(glm::round(imageTopLeft.x), glm::round(imageTopLeft.y));
 	Backend::DrawVectorGraphic(*vectorImage.vectorGraphic, imageTopLeft, vectorImage.scale, GetViewportSize());
 }

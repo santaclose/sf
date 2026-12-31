@@ -324,7 +324,7 @@ namespace sf
 			foxSkeleton->SetAnimate(true);
 		}
 
-		Entity CreateText(const ScreenCoordinates& screenCoordinates, const char* string, float size, int alignmentH, int alignmentV)
+		Entity CreateText(const ScreenCoordinates& screenCoordinates, const char* string, float size, Alignment alignmentH, Alignment alignmentV)
 		{
 			Entity entity = scene.CreateEntity();
 			entity.AddComponent<ScreenCoordinates>() = screenCoordinates;
@@ -815,11 +815,11 @@ namespace sf
 		camera.fieldOfView = glm::radians(70.0f);
 		camera.farClippingPlane = 400.0f;
 
-		scoreText = CreateText({ { 0.0f, 0.0f }, { 24, 40 } }, scoreString, 36.0f, ALIGNMENT_LEFT, ALIGNMENT_TOP);
-		messageText = CreateText({ { 0.5f, 0.4f }, { 0, 0 } }, messageString, 56.0f, ALIGNMENT_CENTER, ALIGNMENT_CENTER);
+		scoreText = CreateText({ { 0.0f, 0.0f }, { 24, 40 } }, scoreString, 36.0f, Alignment::Left, Alignment::Top);
+		messageText = CreateText({ { 0.5f, 0.4f }, { 0, 0 } }, messageString, 56.0f, Alignment::Center, Alignment::Center);
 		hintText = CreateText({ { 0.5f, 1.0f }, { 0, -30 } },
 			"Left/Right: change lane, or turn at corners\nUp/Space: jump    Down: slide",
-			28.0f, ALIGNMENT_CENTER, ALIGNMENT_BOTTOM);
+			28.0f, Alignment::Center, Alignment::Bottom);
 
 		for (int i = 1; i < argc; i++)
 			if (std::string(argv[i]) == "--autopilot")

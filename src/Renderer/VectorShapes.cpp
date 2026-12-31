@@ -256,15 +256,15 @@ void sf::Renderer::VectorShapes::AppendText(const Text& text, const Font& font, 
 
 	uint32_t lineCount = (uint32_t) lineWidths.size();
 	float alignedLine =
-		text.alignmentV == ALIGNMENT_CENTER ? LineHeightEm * ((float) lineCount - 2.0f) * 0.5f :
-		text.alignmentV == ALIGNMENT_BOTTOM ? LineHeightEm * ((float) lineCount - 1.0f) :
+		text.alignmentV == Alignment::Center ? LineHeightEm * ((float) lineCount - 2.0f) * 0.5f :
+		text.alignmentV == Alignment::Bottom ? LineHeightEm * ((float) lineCount - 1.0f) :
 		-LineHeightEm;
 	std::vector<glm::vec2> origins;
 	origins.reserve(placedGlyphs.size());
 	for (const PlacedGlyph& placedGlyph : placedGlyphs)
 	{
 		float lineWidth = lineWidths[placedGlyph.line] * text.size;
-		float alignmentOffset = text.alignmentH == ALIGNMENT_RIGHT ? lineWidth : text.alignmentH == ALIGNMENT_CENTER ? lineWidth * 0.5f : 0.0f;
+		float alignmentOffset = text.alignmentH == Alignment::Right ? lineWidth : text.alignmentH == Alignment::Center ? lineWidth * 0.5f : 0.0f;
 		origins.push_back(glm::vec2(
 			anchor.x + placedGlyph.penX * text.size - alignmentOffset,
 			anchor.y - (alignedLine - LineHeightEm * (float) placedGlyph.line) * text.size));

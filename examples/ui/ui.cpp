@@ -50,6 +50,13 @@ namespace sf
 				}
 			}
 		}
+
+		void DragAlignment(const char* label, Alignment& alignment)
+		{
+			int value = (int) alignment;
+			ImGui::DragInt(label, &value, 0.2f);
+			alignment = (Alignment) Math::Mod(value, 3);
+		}
 	}
 
 	Game::InitData Game::GetInitData()
@@ -85,8 +92,8 @@ namespace sf
 			e_txt.size = 50.0f;
 			e_txt.outlineColor = { 1.0f, 0.2f, 0.2f, 1.0f };
 			e_txt.outlineWidth = 0.04f;
-			e_txt.alignmentH = ALIGNMENT_LEFT;
-			e_txt.alignmentV = ALIGNMENT_TOP;
+			e_txt.alignmentH = Alignment::Left;
+			e_txt.alignmentV = Alignment::Top;
 		}
 		{
 			textB = scene.CreateEntity();
@@ -100,8 +107,8 @@ namespace sf
 			e_txt.size = 50.0f;
 			e_txt.outlineColor = { 0.2f, 0.4f, 1.0f, 1.0f };
 			e_txt.outlineWidth = 0.03f;
-			e_txt.alignmentH = ALIGNMENT_RIGHT;
-			e_txt.alignmentV = ALIGNMENT_BOTTOM;
+			e_txt.alignmentH = Alignment::Right;
+			e_txt.alignmentV = Alignment::Bottom;
 		}
 		{
 			textC = scene.CreateEntity();
@@ -115,8 +122,8 @@ namespace sf
 			e_txt.size = 50.0f;
 			e_txt.outlineColor = { 0.1f, 0.8f, 0.3f, 1.0f };
 			e_txt.outlineWidth = 0.0f;
-			e_txt.alignmentH = ALIGNMENT_CENTER;
-			e_txt.alignmentV = ALIGNMENT_CENTER;
+			e_txt.alignmentH = Alignment::Center;
+			e_txt.alignmentV = Alignment::Center;
 		}
 
 		{
@@ -129,8 +136,8 @@ namespace sf
 				SvgImporter::GenerateVectorGraphic(svgId, testVectorGraphic);
 			VectorImage& e_bzi = vectorImageTest.AddComponent<VectorImage>(&testVectorGraphic);
 			e_bzi.scale = 0.5f;
-			e_bzi.alignmentH = ALIGNMENT_CENTER;
-			e_bzi.alignmentV = ALIGNMENT_CENTER;
+			e_bzi.alignmentH = Alignment::Center;
+			e_bzi.alignmentV = Alignment::Center;
 
 			bitmapImageTest = scene.CreateEntity();
 			ScreenCoordinates& e_scbm = bitmapImageTest.AddComponent<ScreenCoordinates>();
@@ -140,8 +147,8 @@ namespace sf
 			if (svgId > -1)
 				SvgImporter::RenderToBitmap(svgId, testBitmap, 0.5f);
 			BitmapImage& e_bmi = bitmapImageTest.AddComponent<BitmapImage>(&testBitmap);
-			e_bmi.alignmentH = ALIGNMENT_CENTER;
-			e_bmi.alignmentV = ALIGNMENT_CENTER;
+			e_bmi.alignmentH = Alignment::Center;
+			e_bmi.alignmentV = Alignment::Center;
 		}
 	}
 
@@ -168,10 +175,8 @@ namespace sf
 				ImGui::DragInt2("Offset", &textA.GetComponent<ScreenCoordinates>().offset.x);
 				ImGui::InputTextMultiline("String", textStringA, 256);
 				ImGui::DragFloat("Size", &textA.GetComponent<Text>().size, 0.02f);
-				ImGui::DragInt("Horizontal alignment", (int*)&textA.GetComponent<Text>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&textA.GetComponent<Text>().alignmentV, 0.2f);
-				textA.GetComponent<Text>().alignmentH = Math::Mod(textA.GetComponent<Text>().alignmentH, 3);
-				textA.GetComponent<Text>().alignmentV = Math::Mod(textA.GetComponent<Text>().alignmentV, 3);
+				DragAlignment("Horizontal alignment", textA.GetComponent<Text>().alignmentH);
+				DragAlignment("Vertical alignment", textA.GetComponent<Text>().alignmentV);
 				ImGui::ColorPicker4("Color", &textA.GetComponent<Text>().color.x);
 				ImGui::DragFloat("Outline width", &textA.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
 				ImGui::ColorPicker4("Outline color", &textA.GetComponent<Text>().outlineColor.x);
@@ -183,10 +188,8 @@ namespace sf
 				ImGui::DragInt2("Offset", &textB.GetComponent<ScreenCoordinates>().offset.x);
 				ImGui::InputTextMultiline("String", textStringB, 256);
 				ImGui::DragFloat("Size", &textB.GetComponent<Text>().size, 0.02f);
-				ImGui::DragInt("Horizontal alignment", (int*)&textB.GetComponent<Text>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&textB.GetComponent<Text>().alignmentV, 0.2f);
-				textB.GetComponent<Text>().alignmentH = Math::Mod(textB.GetComponent<Text>().alignmentH, 3);
-				textB.GetComponent<Text>().alignmentV = Math::Mod(textB.GetComponent<Text>().alignmentV, 3);
+				DragAlignment("Horizontal alignment", textB.GetComponent<Text>().alignmentH);
+				DragAlignment("Vertical alignment", textB.GetComponent<Text>().alignmentV);
 				ImGui::ColorPicker4("Color", &textB.GetComponent<Text>().color.x);
 				ImGui::DragFloat("Outline width", &textB.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
 				ImGui::ColorPicker4("Outline color", &textB.GetComponent<Text>().outlineColor.x);
@@ -198,10 +201,8 @@ namespace sf
 				ImGui::DragInt2("Offset", &textC.GetComponent<ScreenCoordinates>().offset.x);
 				ImGui::InputTextMultiline("String", textStringC, 256);
 				ImGui::DragFloat("Size", &textC.GetComponent<Text>().size, 0.02f);
-				ImGui::DragInt("Horizontal alignment", (int*)&textC.GetComponent<Text>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&textC.GetComponent<Text>().alignmentV, 0.2f);
-				textC.GetComponent<Text>().alignmentH = Math::Mod(textC.GetComponent<Text>().alignmentH, 3);
-				textC.GetComponent<Text>().alignmentV = Math::Mod(textC.GetComponent<Text>().alignmentV, 3);
+				DragAlignment("Horizontal alignment", textC.GetComponent<Text>().alignmentH);
+				DragAlignment("Vertical alignment", textC.GetComponent<Text>().alignmentV);
 				ImGui::ColorPicker4("Color", &textC.GetComponent<Text>().color.x);
 				ImGui::DragFloat("Outline width", &textC.GetComponent<Text>().outlineWidth, 0.001f, 0.0f, 0.15f);
 				ImGui::ColorPicker4("Outline color", &textC.GetComponent<Text>().outlineColor.x);
@@ -211,10 +212,8 @@ namespace sf
 			{
 				ImGui::DragFloat2("Origin", &bitmapImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
 				ImGui::DragInt2("Offset", &bitmapImageTest.GetComponent<ScreenCoordinates>().offset.x);
-				ImGui::DragInt("Horizontal alignment", (int*)&bitmapImageTest.GetComponent<BitmapImage>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&bitmapImageTest.GetComponent<BitmapImage>().alignmentV, 0.2f);
-				bitmapImageTest.GetComponent<BitmapImage>().alignmentH = Math::Mod(bitmapImageTest.GetComponent<BitmapImage>().alignmentH, 3);
-				bitmapImageTest.GetComponent<BitmapImage>().alignmentV = Math::Mod(bitmapImageTest.GetComponent<BitmapImage>().alignmentV, 3);
+				DragAlignment("Horizontal alignment", bitmapImageTest.GetComponent<BitmapImage>().alignmentH);
+				DragAlignment("Vertical alignment", bitmapImageTest.GetComponent<BitmapImage>().alignmentV);
 				ImGui::EndMenu();
 			}
 			if (ImGui::BeginMenu("Vector image"))
@@ -222,10 +221,8 @@ namespace sf
 				ImGui::DragFloat2("Origin", &vectorImageTest.GetComponent<ScreenCoordinates>().origin.x, 0.01f);
 				ImGui::DragInt2("Offset", &vectorImageTest.GetComponent<ScreenCoordinates>().offset.x);
 				ImGui::DragFloat("Scale", &vectorImageTest.GetComponent<VectorImage>().scale, 0.01f, 0.01f, 100.0f);
-				ImGui::DragInt("Horizontal alignment", (int*)&vectorImageTest.GetComponent<VectorImage>().alignmentH, 0.2f);
-				ImGui::DragInt("Vertical alignment", (int*)&vectorImageTest.GetComponent<VectorImage>().alignmentV, 0.2f);
-				vectorImageTest.GetComponent<VectorImage>().alignmentH = Math::Mod(vectorImageTest.GetComponent<VectorImage>().alignmentH, 3);
-				vectorImageTest.GetComponent<VectorImage>().alignmentV = Math::Mod(vectorImageTest.GetComponent<VectorImage>().alignmentV, 3);
+				DragAlignment("Horizontal alignment", vectorImageTest.GetComponent<VectorImage>().alignmentH);
+				DragAlignment("Vertical alignment", vectorImageTest.GetComponent<VectorImage>().alignmentV);
 				ImGui::EndMenu();
 			}
 			ImGui::EndMainMenuBar();

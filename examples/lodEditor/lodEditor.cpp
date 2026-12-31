@@ -190,8 +190,8 @@ namespace sf
 		e_txt.fontPath = "assets/fonts/FiraCode/FiraCode-Regular.ttf";
 		e_txt.string = textString;
 		e_txt.size = 26.0f;
-		e_txt.alignmentH = ALIGNMENT_RIGHT;
-		e_txt.alignmentV = ALIGNMENT_BOTTOM;
+		e_txt.alignmentH = Alignment::Right;
+		e_txt.alignmentV = Alignment::Bottom;
 
 		// OpenFile("assets/examples/BrainStem.glb");
 		// OpenFile("assets/examples/rb3d/Toilet_7291921_f.glb");

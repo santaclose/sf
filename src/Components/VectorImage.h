@@ -9,8 +9,8 @@ namespace sf {
 	{
 		const VectorGraphic* vectorGraphic;
 		float scale = 1.0f; // screen pixels per VectorGraphic unit
-		int alignmentH = ALIGNMENT_LEFT;
-		int alignmentV = ALIGNMENT_TOP;
+		Alignment alignmentH = Alignment::Left;
+		Alignment alignmentV = Alignment::Top;
 		uint32_t renderTargetId = 0;
 
 		inline VectorImage(const VectorGraphic* vectorGraphic)

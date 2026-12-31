@@ -1296,8 +1296,8 @@ namespace sf
 				SvgImporter::GenerateVectorGraphic(svgId, crosshairGraphic);
 			VectorImage& vi = crosshair.AddComponent<VectorImage>(&crosshairGraphic);
 			vi.scale = CROSSHAIR_SCALE;
-			vi.alignmentH = ALIGNMENT_CENTER;
-			vi.alignmentV = ALIGNMENT_CENTER;
+			vi.alignmentH = Alignment::Center;
+			vi.alignmentV = Alignment::Center;
 			crosshair.SetEnabled(false);
 		}
 		{

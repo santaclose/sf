@@ -12,8 +12,8 @@ namespace sf {
 		const char* string;
 		glm::vec4 color;
 		float size = 1.0f;
-		int alignmentH = ALIGNMENT_LEFT;
-		int alignmentV = ALIGNMENT_TOP;
+		Alignment alignmentH = Alignment::Left;
+		Alignment alignmentV = Alignment::Top;
 		uint32_t renderTargetId = 0;
 		glm::vec4 outlineColor = { 0.0f, 0.0f, 0.0f, 1.0f };
 		float outlineWidth = 0.0f; // in em like the glyphs, 0 disables it

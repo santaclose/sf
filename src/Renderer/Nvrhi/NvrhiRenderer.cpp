@@ -73,6 +73,7 @@ namespace sf::Renderer
 		std::unordered_map<const SkeletonData*, SkeletonGpuData> skeletons;
 		std::unordered_map<uint32_t, nvrhi::BufferHandle> particleBuffers; // by ParticleSystem::id
 		std::unordered_map<const Material*, std::unordered_map<uint64_t, NvrhiMaterial*>> materials;
+		std::unordered_map<const Bitmap*, nvrhi::TextureHandle> bitmapTextures; // one per bitmap for all the materials, sprites and billboards
 
 		InternalMaterial lineMaterial;
 		nvrhi::BufferHandle lineBuffer;
@@ -131,6 +132,7 @@ namespace sf::Renderer
 		for (uint32_t i = 0; i < 4; i++)
 			resources.blackTextures[i] = gpu->blackTextures[i];
 		resources.rendererTextures = &gpu->rendererTextures;
+		resources.bitmapTextures = &gpu->bitmapTextures;
 		return resources;
 	}
 
@@ -737,12 +739,21 @@ bool sf::Renderer::Backend::InvalidateMaterial(const Material& material)
 	return true;
 }
 
-void sf::Renderer::Backend::InvalidateMaterialBitmap(const Bitmap& bitmap)
+bool sf::Renderer::Backend::InvalidateBitmap(const Bitmap& bitmap)
 {
+	std::unordered_map<const Bitmap*, nvrhi::TextureHandle>::iterator it = gpu->bitmapTextures.find(&bitmap);
+	if (it == gpu->bitmapTextures.end())
+		return false;
+	/* Materials keep binding sets holding the texture */
 	for (std::pair<const Material* const, std::unordered_map<uint64_t, NvrhiMaterial*>>& pair : gpu->materials)
 		for (std::pair<const uint64_t, NvrhiMaterial*>& p : pair.second)
 			if (p.second != nullptr)
-				p.second->InvalidateBitmap(bitmap);
+				p.second->ReleaseTexture(it->second);
+	for (InternalMaterial* internalMaterial : { &gpu->spriteMaterial, &gpu->billboardMaterial })
+		if (internalMaterial->gpuMaterial != nullptr)
+			internalMaterial->gpuMaterial->ReleaseTexture(it->second);
+	gpu->bitmapTextures.erase(it);
+	return true;
 }
 
 void sf::Renderer::Backend::Terminate()

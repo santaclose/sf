@@ -15,20 +15,6 @@ void sf::GlMaterial::Create(const Material* material, const ShaderVariant& varia
 	shader = new GlShader();
 	shader->Create(*material, variant);
 
-	for (const std::pair<std::string, Uniform>& uniformPair : material->uniforms)
-	{
-		const std::string& name = uniformPair.first;
-		const Uniform& unif = uniformPair.second;
-		if (SkipsUniform(name))
-			continue;
-		if (uniformPair.second.dataType == DataType::bitmap && uniformPair.second.data.p != nullptr)
-		{
-			GlTexture* newTexture = new GlTexture();
-			newTexture->CreateFromBitmap(*((Bitmap*)uniformPair.second.data.p));
-			textures[uniformPair.second.data.p] = newTexture;
-		}
-	}
-
 	for (int i = 0; i < material->buffers.size(); i++)
 	{
 		if (material->buffers[i].pointer == nullptr)
@@ -48,11 +34,6 @@ void sf::GlMaterial::Delete()
 		shader->Delete();
 		delete shader;
 	}
-	for (const std::pair<const void*, GlTexture*>& tx : textures)
-	{
-		tx.second->Delete();
-		delete tx.second;
-	}
 	for (const std::pair<const void*, uint32_t>& ssbo : ssbos)
 	{
 		glDeleteBuffers(1, &ssbo.second);
@@ -64,52 +45,32 @@ bool sf::GlMaterial::SkipsUniform(const std::string& name) const
 	return variant.part != Renderer::ShaderPart::Full && !shader->HasUniform(name);
 }
 
-void sf::GlMaterial::BindUniform(const std::string& name, const Uniform& unif)
+void sf::GlMaterial::BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<const Bitmap*, GlTexture>& textures)
 {
 	int uniformTextureIndex;
-	GlTexture* texture = nullptr;
 	switch (unif.dataType)
 	{
 	case DataType::bitmap:
 		uniformTextureIndex = shader->GetOrAssignTextureIndex(name);
-		if (textures.find(unif.data.p) != textures.end())
-			texture = (GlTexture*) textures[unif.data.p];
-		else if (unif.data.p != nullptr)
+		if (unif.data.p != nullptr) // the previous texture stays bound if not provided
 		{
-			/* Creating it unbinds what's in the active unit, which can be one of the textures already bound for this draw */
-			glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
-			GlTexture* newTexture = new GlTexture();
-			newTexture->CreateFromBitmap(*((Bitmap*)unif.data.p));
-			textures[unif.data.p] = newTexture;
-			texture = newTexture;
+			const Bitmap* bitmap = (const Bitmap*)unif.data.p;
+			if (textures.find(bitmap) == textures.end())
+			{
+				/* Creating it unbinds what's in the active unit, which can be one of the textures already bound for this draw */
+				glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
+				textures[bitmap].CreateFromBitmap(*bitmap);
+			}
+			textures[bitmap].Bind(uniformTextureIndex);
 		}
-		if (unif.data.p == nullptr) // clear uniform if not provided
-		{
-			glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
-			if (texture != nullptr)
-				glBindTexture(texture->GetTarget(), 0);
-			shader->SetUniform1i(name, uniformTextureIndex);
-		}
-		else
-		{
-			texture->Bind(uniformTextureIndex);
-			shader->SetUniform1i(name, uniformTextureIndex);
-		}
+		shader->SetUniform1i(name, uniformTextureIndex);
 		break;
 	case DataType::cubemap:
+		/* Only renderer uniforms can have cubemaps, nothing creates them for the material's own */
 		uniformTextureIndex = shader->GetOrAssignTextureIndex(name);
-		if (unif.data.p == nullptr) // clear uniform if not provided
-		{
-			glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
-			glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
-			shader->SetUniform1i(name, uniformTextureIndex);
-		}
-		else
-		{
-			GlCubemap* cubemap = (GlCubemap*)textures[unif.data.p];
-			cubemap->Bind(uniformTextureIndex);
-			shader->SetUniform1i(name, uniformTextureIndex);
-		}
+		glActiveTexture(GL_TEXTURE0 + uniformTextureIndex);
+		glBindTexture(GL_TEXTURE_CUBE_MAP, 0);
+		shader->SetUniform1i(name, uniformTextureIndex);
 		break;
 	case DataType::f32:
 		shader->SetUniform1f(name, unif.data.f32);
@@ -163,8 +124,8 @@ void sf::GlMaterial::BindUniform(const std::string& name, const Uniform& unif)
 	}
 }
 
-void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const std::unordered_map<std::string, UniformData>* uniformOverrides,
-	const std::unordered_map<std::string, Uniform>* impostorUniforms)
+void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, std::unordered_map<const Bitmap*, GlTexture>& textures,
+	const std::unordered_map<std::string, UniformData>* uniformOverrides, const std::unordered_map<std::string, Uniform>* impostorUniforms)
 {
 	const Material& pipelineMaterial = GetPipelineMaterial(*material, variant.part);
 	if (pipelineMaterial.usesAlphaToCoverage)
@@ -225,11 +186,11 @@ void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const
 			continue;
 		if (uniformOverrides != nullptr && uniformOverrides->find(name) != uniformOverrides->end())
 			unif.data = uniformOverrides->at(name);
-		BindUniform(name, unif);
+		BindUniform(name, unif, textures);
 	}
 	if (impostorUniforms != nullptr)
 		for (const std::pair<const std::string, Uniform>& uniformPair : *impostorUniforms)
-			BindUniform(uniformPair.first, uniformPair.second);
+			BindUniform(uniformPair.first, uniformPair.second, textures);
 
 	for (const std::pair<std::string, RendererUniform>& uniformPair : material->rendererUniforms)
 	{
@@ -281,16 +242,6 @@ void sf::GlMaterial::Bind(const std::vector<void*>& rendererUniformVector, const
 			continue;
 		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, i, ssbos[material->buffers[i].pointer]);
 	}
-}
-
-void sf::GlMaterial::InvalidateBitmap(const Bitmap& bitmap)
-{
-	std::unordered_map<const void*, GlTexture*>::iterator it = textures.find(&bitmap);
-	if (it == textures.end())
-		return;
-	it->second->Delete();
-	delete it->second;
-	textures.erase(it);
 }
 
 void sf::GlMaterial::UpdateBufferData(uint32_t bufferIndex, uint32_t location, uint32_t size)

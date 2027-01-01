@@ -127,7 +127,6 @@ namespace sf::Renderer
 		bool InvalidateMeshData(const MeshData& meshData);
 		bool InvalidateSkeletonData(const SkeletonData& skeletonData);
 		bool InvalidateMaterial(const Material& material);
-		/* Drops the bitmap's texture from every material that drew with it */
-		void InvalidateMaterialBitmap(const Bitmap& bitmap);
+		bool InvalidateBitmap(const Bitmap& bitmap);
 	}
 }

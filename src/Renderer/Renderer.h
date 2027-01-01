@@ -87,7 +87,11 @@ namespace sf::Renderer {
 	void InvalidateMeshData(const MeshData& meshData);
 	void InvalidateSkeletonData(const SkeletonData& skeletonData);
 	void InvalidateLODGroup(const LODGroup& lodGroup);
+	/* Keeps the textures of its bitmaps, other materials can be using them */
 	void InvalidateMaterial(const Material& material);
+	/* Call after changing a bitmap, and before destroying one that was drawn since another can end up at the same address.
+	Everything drawing with it shares its texture, which is uploaded again the next time it's used */
+	void InvalidateBitmap(const Bitmap& bitmap);
 	void InvalidateVectorGraphic(const VectorGraphic& vectorGraphic);
 
 	void Terminate();

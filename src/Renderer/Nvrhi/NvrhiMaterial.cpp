@@ -135,7 +135,6 @@ void sf::NvrhiMaterial::Delete()
 	bufferBindingSet = nullptr;
 	particleBufferBindingSets.clear();
 	buffers.clear();
-	textures.clear();
 	lastBoundTextures.clear();
 	uniformBuffer = nullptr;
 	materialLayout = nullptr;
@@ -290,7 +289,8 @@ void sf::NvrhiMaterial::SetUniform(const std::string& name, const int32_t* value
 		Renderer::Nvrhi::WriteUniform(uniformData.data(), uniform->second, values, valueCount);
 }
 
-void sf::NvrhiMaterial::BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures)
+void sf::NvrhiMaterial::BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<const Bitmap*, nvrhi::TextureHandle>& bitmapTextures,
+	std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures)
 {
 	switch (unif.dataType)
 	{
@@ -301,9 +301,10 @@ void sf::NvrhiMaterial::BindUniform(const std::string& name, const Uniform& unif
 			break;
 		if (unif.data.p != nullptr)
 		{
-			nvrhi::TextureHandle& texture = textures[unif.data.p];
+			const Bitmap* bitmap = (const Bitmap*) unif.data.p;
+			nvrhi::TextureHandle& texture = bitmapTextures[bitmap];
 			if (!texture)
-				texture = Renderer::Nvrhi::CreateTextureFromBitmap(*((const Bitmap*) unif.data.p));
+				texture = Renderer::Nvrhi::CreateTextureFromBitmap(*bitmap);
 			boundTextures[name] = texture;
 			lastBoundTextures[name] = texture;
 		}
@@ -359,11 +360,11 @@ void sf::NvrhiMaterial::Bind(nvrhi::BindingSetVector& bindings, const NvrhiMater
 			continue;
 		if (uniformOverrides != nullptr && uniformOverrides->find(name) != uniformOverrides->end())
 			unif.data = uniformOverrides->at(name);
-		BindUniform(name, unif, boundTextures);
+		BindUniform(name, unif, *resources.bitmapTextures, boundTextures);
 	}
 	if (impostorUniforms != nullptr)
 		for (const std::pair<const std::string, Uniform>& uniformPair : *impostorUniforms)
-			BindUniform(uniformPair.first, uniformPair.second, boundTextures);
+			BindUniform(uniformPair.first, uniformPair.second, *resources.bitmapTextures, boundTextures);
 	for (const std::pair<const std::string, RendererUniform>& uniformPair : material->rendererUniforms)
 	{
 		uint32_t index = (uint32_t) uniformPair.second.data;
@@ -432,15 +433,10 @@ void sf::NvrhiMaterial::ClearBindingSets()
 	bindingSets.clear();
 }
 
-void sf::NvrhiMaterial::InvalidateBitmap(const Bitmap& bitmap)
+void sf::NvrhiMaterial::ReleaseTexture(nvrhi::ITexture* texture)
 {
-	std::unordered_map<const void*, nvrhi::TextureHandle>::iterator it = textures.find(&bitmap);
-	if (it == textures.end())
-		return;
-	nvrhi::ITexture* texture = it->second;
 	std::erase_if(lastBoundTextures, [&](const auto& pair) { return pair.second == texture; });
 	std::erase_if(bindingSets, [&](const auto& pair) { return std::find(pair.first.begin(), pair.first.end(), texture) != pair.first.end(); });
-	textures.erase(it);
 }
 
 void sf::NvrhiMaterial::UpdateBufferData(uint32_t bufferIndex, uint32_t location, uint32_t size)

@@ -820,8 +820,8 @@ void sf::Renderer::InvalidateLODGroup(const LODGroup& lodGroup)
 	std::unordered_map<const LODGroup*, ImpostorDrawData>::iterator impostorIt = impostorDrawData.find(&lodGroup);
 	if (impostorIt != impostorDrawData.end())
 	{
-		Backend::InvalidateMaterialBitmap(impostorIt->second.impostor.albedoAtlas);
-		Backend::InvalidateMaterialBitmap(impostorIt->second.impostor.normalDepthAtlas);
+		Backend::InvalidateBitmap(impostorIt->second.impostor.albedoAtlas);
+		Backend::InvalidateBitmap(impostorIt->second.impostor.normalDepthAtlas);
 		impostorIt->second.impostor.Destroy();
 		impostorDrawData.erase(impostorIt);
 		printf("[Renderer] Invalidated impostor for LOD group %p\n", &lodGroup);
@@ -846,6 +846,12 @@ void sf::Renderer::InvalidateMaterial(const Material& material)
 	EraseParticleSystems(&material, nullptr);
 	if (Backend::InvalidateMaterial(material))
 		printf("[Renderer] Invalidated GPU material for %p\n", &material);
+}
+
+void sf::Renderer::InvalidateBitmap(const Bitmap& bitmap)
+{
+	if (Backend::InvalidateBitmap(bitmap))
+		printf("[Renderer] Invalidated GPU texture for %p\n", &bitmap);
 }
 
 void sf::Renderer::Terminate()

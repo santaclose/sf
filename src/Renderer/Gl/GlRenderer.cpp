@@ -35,6 +35,9 @@ namespace sf::Renderer
 	BitmapQuad bitmapQuad;
 	GlShader spriteShader;
 	GlShader billboardShader;
+	/* A bitmap has one texture for all the materials using it. Sprites and billboards have their own
+	since OpenGL textures store how they are sampled, and those clamp to the edge */
+	std::unordered_map<const sf::Bitmap*, GlTexture> materialTextures;
 	std::unordered_map<const sf::Bitmap*, GlTexture> spriteTextures;
 	std::unordered_map<const sf::Bitmap*, GlTexture> billboardTextures; // with mipmaps, unlike spriteTextures
 
@@ -408,7 +411,7 @@ void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 	GlMaterial* materialToUse = GetOrCreateMaterial(draw.material, { draw.meshData->vertexBufferLayout, draw.particleBufferLayout, draw.shaderPart });
 	const MeshGpuData& gpuData = GetOrCreateMeshGpuData(draw.meshData);
 
-	materialToUse->Bind(rendererUniformVector, draw.uniformOverrides, draw.impostorUniforms);
+	materialToUse->Bind(rendererUniformVector, materialTextures, draw.uniformOverrides, draw.impostorUniforms);
 	if (draw.skeletonData != nullptr)
 	{
 		assert(skeletonSsbos.find(draw.skeletonData) != skeletonSsbos.end());
@@ -441,7 +444,7 @@ void sf::Renderer::Backend::DrawPiece(const PieceDraw& draw)
 void sf::Renderer::Backend::DrawMeshShading(const Material* material)
 {
 	GlMaterial* materialToUse = GetOrCreateMaterial(material, {});
-	materialToUse->Bind(rendererUniformVector);
+	materialToUse->Bind(rendererUniformVector, materialTextures);
 	BindSharedGpuData();
 	glDrawMeshTasksNV(0, material->meshWorkGroupCount);
 }
@@ -570,7 +573,7 @@ void sf::Renderer::Backend::DrawDebugLines(const std::vector<Debug::LineVertex>&
 	}
 
 	glDisable(GL_DEPTH_TEST);
-	material->Bind(rendererUniformVector);
+	material->Bind(rendererUniformVector, materialTextures);
 	BindSharedGpuData();
 
 	glBindVertexArray(debugLines_gl_vao);
@@ -630,11 +633,19 @@ bool sf::Renderer::Backend::InvalidateMaterial(const Material& material)
 	return true;
 }
 
-void sf::Renderer::Backend::InvalidateMaterialBitmap(const Bitmap& bitmap)
+bool sf::Renderer::Backend::InvalidateBitmap(const Bitmap& bitmap)
 {
-	for (std::pair<const Material* const, std::unordered_map<uint64_t, GlMaterial*>>& pair : materials)
-		for (std::pair<const uint64_t, GlMaterial*>& p : pair.second)
-			p.second->InvalidateBitmap(bitmap);
+	bool found = false;
+	for (std::unordered_map<const sf::Bitmap*, GlTexture>* textures : { &materialTextures, &spriteTextures, &billboardTextures })
+	{
+		std::unordered_map<const sf::Bitmap*, GlTexture>::iterator it = textures->find(&bitmap);
+		if (it == textures->end())
+			continue;
+		it->second.Delete();
+		textures->erase(it);
+		found = true;
+	}
+	return found;
 }
 
 void sf::Renderer::Backend::Terminate()
@@ -678,9 +689,12 @@ void sf::Renderer::Backend::Terminate()
 		glDeleteBuffers(1, &bitmapQuad.gl_indexBuffer);
 		glDeleteVertexArrays(1, &bitmapQuad.gl_vao);
 	}
-	for (auto& pair : billboardTextures)
-		pair.second.Delete();
-	billboardTextures.clear();
+	for (std::unordered_map<const sf::Bitmap*, GlTexture>* textures : { &materialTextures, &spriteTextures, &billboardTextures })
+	{
+		for (auto& pair : *textures)
+			pair.second.Delete();
+		textures->clear();
+	}
 
 	GlVector::Terminate();
 

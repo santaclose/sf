@@ -26,6 +26,7 @@ namespace sf
 		nvrhi::ISampler* rendererSampler; // for rendererTextures, clamps like the OpenGL environment textures
 		nvrhi::ITexture* blackTextures[4]; // indexed by Renderer::Nvrhi::TextureDimension
 		const std::vector<nvrhi::ITexture*>* rendererTextures; // indexed by RendererUniformData, entries can be null
+		std::unordered_map<const Bitmap*, nvrhi::TextureHandle>* bitmapTextures; // of every material, bitmaps that aren't there yet are uploaded to it
 	};
 
 	struct NvrhiMaterial
@@ -41,7 +42,6 @@ namespace sf
 		std::vector<uint8_t> uniformData;
 		std::vector<uint8_t> uploadedUniformData;
 		uint64_t uploadFrameIndex = 0;
-		std::unordered_map<const void*, nvrhi::TextureHandle> textures;
 		std::unordered_map<std::string, nvrhi::ITexture*> lastBoundTextures;
 		std::vector<nvrhi::BufferHandle> buffers;
 		nvrhi::BindingSetHandle bufferBindingSet;
@@ -52,7 +52,8 @@ namespace sf
 		std::unordered_map<uint64_t, nvrhi::MeshletPipelineHandle> meshletPipelines;
 		std::map<std::vector<nvrhi::ITexture*>, nvrhi::BindingSetHandle> bindingSets;
 
-		void BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures);
+		void BindUniform(const std::string& name, const Uniform& unif, std::unordered_map<const Bitmap*, nvrhi::TextureHandle>& bitmapTextures,
+			std::unordered_map<std::string, nvrhi::ITexture*>& boundTextures);
 		nvrhi::RenderState CreateRenderState(const nvrhi::FramebufferInfo& framebufferInfo, bool depthTest, bool depthWrite,
 			nvrhi::ComparisonFunc depthFunc, NvrhiStencilMode stencilMode) const;
 		nvrhi::BindingLayoutVector GetBindingLayouts(nvrhi::IBindingLayout* rendererLayout) const;
@@ -75,7 +76,8 @@ namespace sf
 			nvrhi::IBuffer* particleBuffer = nullptr, const std::unordered_map<std::string, Uniform>* impostorUniforms = nullptr);
 		/* Drops the binding set holding the particle buffer, so the buffer can be freed */
 		void ReleaseParticleBuffer(nvrhi::IBuffer* particleBuffer);
-		void InvalidateBitmap(const Bitmap& bitmap);
+		/* Drops the binding sets holding the texture of a bitmap, so it can be freed */
+		void ReleaseTexture(nvrhi::ITexture* texture);
 		void UpdateBufferData(uint32_t bufferIndex, uint32_t location = ~0, uint32_t size = ~0);
 		/* Cached binding sets keep their textures alive, called when renderer textures are replaced */
 		void ClearBindingSets();

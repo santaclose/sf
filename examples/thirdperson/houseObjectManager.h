@@ -25,15 +25,20 @@ namespace hom
 		"assets/examples/rb3d/MotelBed-b_4880464_f.glb",
 		"assets/examples/rb3d/Nightstand_2001378_f.glb",
 		"assets/examples/rb3d/UpholsteredWoodBaseSofa_8248509_f.glb",
+		"assets/examples/rb3d/ClassicFloorLamp_7697227_f.glb",
+		"assets/examples/rb3d/LiveEdgeSideboard_7841439_f.glb",
+		"assets/examples/rb3d/OfficeDesk_5581763_f.glb",
+		"assets/examples/rb3d/WoodSideTable_7572010_f.glb",
 		"assets/examples/rb3d/European Ash 01_7694850.glb",
 		"assets/examples/rb3d/River Red Gum 01_8489243.glb",
 		"assets/examples/rb3d/Sugar Maple 01_2988619.glb",
 	};
 
-	/* Towel racks hang on the wall */
-	bool StandsOnFloor(const std::string& path)
+	/* Only the trees, on house objects it darkens everything near the floor too much */
+	bool BakeWithBottomPlane(const std::string& path)
 	{
-		return path.find("Towel Rack") == std::string::npos && path.find("TowelRack") == std::string::npos;
+		return path.find("European Ash") != std::string::npos || path.find("River Red Gum") != std::string::npos ||
+			path.find("Sugar Maple") != std::string::npos;
 	}
 
 	void LoadAsset(const std::string& path, const sf::Buffer::Layout& vertexBufferLayout)
@@ -62,7 +67,7 @@ namespace hom
 			sf::VoxelVolumeData vv;
 			vv.BuildFromMesh(*meshDataPerObject[path], 0.03f);
 			sf::VertexAmbientOcclusionBakerConfig aoConfig;
-			aoConfig.bottomPlane = StandsOnFloor(path);
+			aoConfig.bottomPlane = BakeWithBottomPlane(path);
 			sf::AmbientOcclusion::ComputeVertexAmbientOcclusion(*meshDataPerObject[path], &vv, &aoConfig);
 			meshDataPerObject[path]->SaveToFile(cachedMeshPath.c_str());
 		}
@@ -129,6 +134,22 @@ namespace hom
 		else if (type == "fridge")
 		{
 			return lodGroupPerObject["assets/examples/rb3d/1950s Refrigerator_6463987_f.glb"];
+		}
+		else if (type == "floorLamp")
+		{
+			return lodGroupPerObject["assets/examples/rb3d/ClassicFloorLamp_7697227_f.glb"];
+		}
+		else if (type == "sideboard")
+		{
+			return lodGroupPerObject["assets/examples/rb3d/LiveEdgeSideboard_7841439_f.glb"];
+		}
+		else if (type == "desk")
+		{
+			return lodGroupPerObject["assets/examples/rb3d/OfficeDesk_5581763_f.glb"];
+		}
+		else if (type == "sideTable")
+		{
+			return lodGroupPerObject["assets/examples/rb3d/WoodSideTable_7572010_f.glb"];
 		}
 		else // if (type == "tree")
 		{
